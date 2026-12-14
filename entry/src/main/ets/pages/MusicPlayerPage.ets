@@ -8,7 +8,7 @@ import { SocialEnum } from '../common/enum';
 import Lyric,{LineInterface} from '../utils/Lyric';
 import media from '@ohos.multimedia.media';
 import { formatSecond,useUpdateStorage, useAppStorage} from '../utils/common';
-import { deleteMusicLikeService, insertMusicLikeService, insertMusicRecordService, isMusicFavoriteService } from '../service/Index';
+import { deleteMusicLikeService, getMusicDetailService, insertMusicLikeService, insertMusicRecordService, isMusicFavoriteService } from '../service/Index';
 import promptAction from '@ohos.promptAction';
 import emitter from '@ohos.events.emitter'
 import BottomDialogComponent from '../components/BottomDialogComponent';
@@ -26,6 +26,7 @@ struct MusicPlayerPage {
   @State currentTime:number = 0;
   @State progress:number = 0;
   @State showPopupLoopMode:boolean = false;
+  @State isPreview:boolean = false; // 当前歌曲是否为试听版本（试听只有总时长的一半，播完直接下一首）
   @State @Watch("onMusicChange") musicModel:MusicInterface = {} as MusicInterface;
   @State isFavorite:boolean = false;
   @StorageLink(MUSIC_STORAGE) musicStorage:  MusicStorageInterface = useAppStorage()
@@ -40,6 +41,9 @@ struct MusicPlayerPage {
   private favoriteDialogController: CustomDialogController | null = null;
   private scroller: Scroller = new Scroller()
   private circleSize:number = px2vp(display.getDefaultDisplaySync().width * 0.8)
+  private currentDetail:MusicInterface | null = null; // 当前歌曲详情，重复播放同一首歌时复用，不重复请求
+  private skipCount:number = 0; // 连续跳过（无时长/无地址）的次数，防止整张列表无效时死循环
+  private settingSource:boolean = false; // 正在取详情并设置播放源，避免 idle 回调与主动调用重复执行
 
   async aboutToAppear() {
     if(this.musicStorage.audio == null){
@@ -47,13 +51,102 @@ struct MusicPlayerPage {
       // 恢复上次选择的循环模式：单曲循环依赖原生 loop 自动重播，重启 App 后需要重新设置
       this.musicStorage.audio.loop = this.musicStorage.loop === LoopMode.REPEAT;
       this.setAVPlayerCallback();
-      this.musicStorage.audio.url = HOST + this.musicStorage.musicItem?.localPlayUrl;
       this.musicStorage.recordList.push(this.musicStorage.musicItem as MusicInterface)
       useUpdateStorage(this.musicStorage);
+      // 列表接口不返回播放地址，先取歌曲详情再设置播放地址与总时长
+      await this.useSetPlaySource();
     }else{
       this.setAVPlayerCallback();
+      // 播放器已存在（页面重建），不重复设置 url，只恢复总时长与试听标记
+      const detail = await this.useMusicDetail();
+      if (detail?.duration) {
+        this.duration = detail.duration * 1000;
+        this.isPreview = detail.isPreview === true;
+        // 试听版本不能交给原生 loop 重播
+        if (this.musicStorage.audio) {
+          this.musicStorage.audio.loop = this.musicStorage.loop === LoopMode.REPEAT && !this.isPreview;
+        }
+      }
     }
     this.musicModel = this.musicStorage.musicItem as MusicInterface;
+  }
+
+  /**
+   * @description: 获取当前歌曲详情（播放地址、总时长、试听标记）
+   * 同一首歌重复播放时复用已取到的详情，不重复调用 getMusicDetail；
+   * 新歌曲或缓存中恢复的歌曲都会重新请求（会员可能已到期）
+   * @date: 2026-11-19 20:32
+   * @author wuwenqiang
+   */
+  async useMusicDetail():Promise<MusicInterface | null> {
+    const musicId = this.musicStorage.musicItem?.id ?? -1;
+    if (musicId <= 0) return null;
+    if (this.currentDetail?.id === musicId) return this.currentDetail; // 重复播放
+    try {
+      const res = await getMusicDetailService(musicId);
+      if (res?.data?.localPlayUrl) {
+        this.currentDetail = res.data;
+        return res.data;
+      }
+    } catch (e) {
+      console.error(`获取歌曲详情失败: ${JSON.stringify(e)}`);
+    }
+    return null;
+  }
+
+  /**
+   * @description: 取详情后设置播放地址与总时长；详情缺失、地址为空、总时长为空时跳过这首歌
+   * @date: 2026-11-19 20:33
+   * @author wuwenqiang
+   */
+  async useSetPlaySource() {
+    if (this.settingSource) return; // 正在设置中：idle 回调与跳过歌曲后的主动调用只执行一次
+    this.settingSource = true;
+    const detail = await this.useMusicDetail();
+    if (detail == null || !detail.localPlayUrl || !detail.duration) {
+      // 取不到详情 / 试听地址为空 / 总时长为空 → 跳过这首
+      this.settingSource = false;
+      this.useSkipMusic();
+      return;
+    }
+    this.skipCount = 0;
+    this.isPreview = detail.isPreview === true;
+    this.duration = detail.duration * 1000; // duration 单位是秒，页面按毫秒计算进度与播放位置
+    const audio = this.musicStorage.audio;
+    if (audio) {
+      // 试听只有一半时长，播完要直接下一首，不能交给原生 loop 重播
+      audio.loop = this.musicStorage.loop === LoopMode.REPEAT && !this.isPreview;
+      audio.url = HOST + detail.localPlayUrl;
+    }
+    this.settingSource = false;
+  }
+
+  /**
+   * @description: 跳过当前歌曲（总时长/播放地址无效，或试听播放完毕），不受当前循环模式影响
+   * @date: 2026-11-19 20:34
+   * @author wuwenqiang
+   */
+  useSkipMusic() {
+    const total = this.musicStorage.musicList.length;
+    this.skipCount++;
+    if (total <= 1 || this.skipCount > total) {
+      // 只有一首，或整张列表都被跳过一遍：停止播放，避免死循环
+      this.skipCount = 0;
+      this.musicStorage.isPlaying = false;
+      this.musicStorage.audio?.pause();
+      return;
+    }
+    if (this.musicStorage.loop === LoopMode.RANDOM && this.musicStorage.playList.length > 0) {
+      const randomIndex = Math.floor(Math.random() * this.musicStorage.playList.length);
+      this.musicStorage.playIndex = this.musicStorage.musicList.findIndex(item => item.id === this.musicStorage.playList[randomIndex].id);
+    } else if (this.musicStorage.playIndex >= total - 1) {
+      this.musicStorage.playIndex = 0;
+    } else {
+      this.musicStorage.playIndex = Math.max(this.musicStorage.playIndex, -1) + 1;
+    }
+    this.useTabMusic();
+    // 播放器本来就在 idle 状态时 reset 不会再触发 idle 回调，这里主动取新歌的详情
+    this.useSetPlaySource();
   }
 
   onMusicChange(){
@@ -92,7 +185,6 @@ struct MusicPlayerPage {
   setAVPlayerCallback() {
     // seek操作结果回调函数
     this.musicStorage.audio?.off('timeUpdate');
-    this.musicStorage.audio?.off('durationUpdate');
 
     // 状态机变化回调函数
     if(!this.musicStorage.isInitPlayer){
@@ -100,8 +192,8 @@ struct MusicPlayerPage {
       this.musicStorage.audio?.on('stateChange', async (state:string) => {
         switch (state) {
           case 'idle': // 成功调用reset接口后触发该状态机上报
-            if (this.musicStorage.audio) this.musicStorage.audio.url = HOST + (this.musicStorage.musicItem?.localPlayUrl || '');
-            this.musicStorage.audio?.prepare(); // 调用release接口销毁实例对象
+            // 列表接口不返回播放地址，切歌后重新取详情再设置 url（设置 url 后会走 initialized → prepare）
+            this.useSetPlaySource();
             break;
           case 'initialized': // avplayer 设置播放源后触发该状态上报
             this.musicStorage.audio?.prepare();
@@ -116,7 +208,10 @@ struct MusicPlayerPage {
             this.musicStorage.isPlaying = false;
             break;
           case 'completed': // 播放结束后触发该状态机上报
-            if (this.musicStorage.loop === LoopMode.REPEAT) {
+            if (this.isPreview) {
+              // 试听只有总时长的一半，播完直接播放下一首
+              this.useSkipMusic();
+            } else if (this.musicStorage.loop === LoopMode.REPEAT) {
               // 单曲循环：原生 loop 会自动重播当前歌曲，每循环一遍上报一次播放记录
               insertMusicRecordService(this.musicStorage.musicItem?.id ?? -1);
             } else {
@@ -143,14 +238,6 @@ struct MusicPlayerPage {
       }
       this.lyric?.seek(Math.floor(millisecond));// 歌词跳转到对应的时间线
     })
-
-    // 总时长，切换歌曲获取初始化的时候会执行
-    this.musicStorage.audio?.on('durationUpdate',(millisecond:number)=>{
-      this.duration = millisecond
-    });
-
-    // 从首页点击底部圈圈进入的时候，获取一下总时长
-    this.duration = this.musicStorage.audio?.duration ?? 0;
   }
 
   /**
@@ -239,7 +326,8 @@ struct MusicPlayerPage {
         Text('单曲循环').margin({left:size.smallGap}).fontColor(colors.white)
       }.padding(size.middleGap).onClick(()=>{
         this.showPopupLoopMode = false;
-        if(this.musicStorage.audio)this.musicStorage.audio.loop = true;
+        // 试听版本只有一半时长，不能交给原生 loop 重播
+        if(this.musicStorage.audio)this.musicStorage.audio.loop = !this.isPreview;
         this.musicStorage.loop = LoopMode.REPEAT;
         useUpdateStorage(this.musicStorage);
       })

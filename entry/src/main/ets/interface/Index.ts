@@ -57,7 +57,11 @@ export interface MusicInterface  {
   audioGroupId : number, // 歌曲组id
   cover : string, // 歌曲图片
   playUrl : string, // 网络播放地址
-  localPlayUrl : string, // 本地播放地址
+  localPlayUrl : string, // 本地播放地址（列表接口不返回，播放地址统一走 getMusicDetail）
+  localPreviewUrl? : string, // 本地试听地址（会员歌曲非会员播放试听地址）
+  duration? : number, // 歌曲总时长（秒），getMusicDetail 等接口返回
+  needVip? : number, // 是否需要会员：1=会员专享 0=免费
+  isPreview? : boolean, // 当前下发的是否为试听地址
   sourceName : string, // 歌曲来源
   sourceUrl : string, // 来源地址
   createTime : string, // 创建时间
