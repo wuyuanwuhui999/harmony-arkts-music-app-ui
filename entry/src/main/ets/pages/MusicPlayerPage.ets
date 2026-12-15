@@ -61,7 +61,7 @@ struct MusicPlayerPage {
       const detail = await this.useMusicDetail();
       if (detail?.duration) {
         this.duration = detail.duration * 1000;
-        this.isPreview = detail.isPreview === true;
+        this.isPreview = this.useIsPreview(detail);
         // 试听版本不能交给原生 loop 重播
         if (this.musicStorage.audio) {
           this.musicStorage.audio.loop = this.musicStorage.loop === LoopMode.REPEAT && !this.isPreview;
@@ -84,7 +84,7 @@ struct MusicPlayerPage {
     if (this.currentDetail?.id === musicId) return this.currentDetail; // 重复播放
     try {
       const res = await getMusicDetailService(musicId);
-      if (res?.data?.localPlayUrl) {
+      if (res?.data && this.usePlayUrl(res.data)) {
         this.currentDetail = res.data;
         return res.data;
       }
@@ -95,7 +95,26 @@ struct MusicPlayerPage {
   }
 
   /**
-   * @description: 取详情后设置播放地址与总时长；详情缺失、地址为空、总时长为空时跳过这首歌
+   * @description: 取歌曲的实际播放地址：localPlayUrl 为空说明是会员歌曲且当前用户不是会员，改用试听地址 localPreviewUrl
+   * 遗留问题：会员购买、到期提醒、试听结束引导开通会员等尚未处理
+   * @date: 2026-11-19 21:10
+   * @author wuwenqiang
+   */
+  usePlayUrl(detail:MusicInterface):string {
+    return detail.localPlayUrl || detail.localPreviewUrl || '';
+  }
+
+  /**
+   * @description: 是否试听版本（接口返回 isPreview，或 localPlayUrl 为空改用试听地址）
+   * @date: 2026-11-19 21:11
+   * @author wuwenqiang
+   */
+  useIsPreview(detail:MusicInterface):boolean {
+    return detail.isPreview === true || !detail.localPlayUrl;
+  }
+
+  /**
+   * @description: 取详情后设置播放地址与总时长；详情缺失、播放地址为空、总时长为空时跳过这首歌
    * @date: 2026-11-19 20:33
    * @author wuwenqiang
    */
@@ -103,20 +122,21 @@ struct MusicPlayerPage {
     if (this.settingSource) return; // 正在设置中：idle 回调与跳过歌曲后的主动调用只执行一次
     this.settingSource = true;
     const detail = await this.useMusicDetail();
-    if (detail == null || !detail.localPlayUrl || !detail.duration) {
-      // 取不到详情 / 试听地址为空 / 总时长为空 → 跳过这首
+    const playUrl = detail ? this.usePlayUrl(detail) : '';
+    if (detail == null || !playUrl || !detail.duration) {
+      // 取不到详情 / 播放地址（含试听地址）都为空 / 总时长为空 → 跳过这首
       this.settingSource = false;
       this.useSkipMusic();
       return;
     }
     this.skipCount = 0;
-    this.isPreview = detail.isPreview === true;
+    this.isPreview = this.useIsPreview(detail);
     this.duration = detail.duration * 1000; // duration 单位是秒，页面按毫秒计算进度与播放位置
     const audio = this.musicStorage.audio;
     if (audio) {
       // 试听只有一半时长，播完要直接下一首，不能交给原生 loop 重播
       audio.loop = this.musicStorage.loop === LoopMode.REPEAT && !this.isPreview;
-      audio.url = HOST + detail.localPlayUrl;
+      audio.url = HOST + playUrl;
     }
     this.settingSource = false;
   }
