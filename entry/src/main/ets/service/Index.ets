@@ -135,6 +135,15 @@ export const getMusicDetailService = (musicId:number):Promise<types.MyAwesomeDat
 }
 
 /**
+ * @description: 查询当前用户会员情况（expireTime 为 null 表示不是会员）
+ * @date: 2026-12-16 22:25
+ * @author wuwenqiang
+ */
+export const getUserVipInfoService = ():Promise<types.MyAwesomeData<types.VipInfoInterface>> => {
+  return httpRequest.get<types.VipInfoInterface>(api.getUserVipInfo);
+}
+
+/**
  * @description: 获取推荐的歌手
  * @date: 2024-03-03 18:23
  * @author wuwenqiang

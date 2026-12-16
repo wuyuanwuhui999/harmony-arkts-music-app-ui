@@ -338,3 +338,16 @@ export interface ChatParamsInterface {
   showThink:boolean,// 是否显示思考内容
   language:string//语言
 }
+
+// 会员信息字段（getUserVipInfo）
+export interface VipInfoInterface {
+  isVip : boolean, // 是否为有效会员（isForever=1 或 expireTime 晚于当前时间）
+  isExpired : boolean, // 是否有会员记录但已过期
+  isForever : number, // 是否永久会员：1=是 0=否
+  vipLevel : number, // 会员等级
+  startTime? : string, // 本段会员起始时间
+  expireTime? : string, // 会员到期时间，为 null 表示不是会员
+  packageId? : number, // 最近一次购买的套餐id
+  packageName? : string, // 最近一次购买的套餐名称
+  lastOrderNo? : string // 最近一次订单号
+}

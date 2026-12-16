@@ -40,6 +40,7 @@ export default {
   getMusicAuthorCategory: '/service/music/getMusicAuthorCategory',// 获取歌手分类
   getMusicListByAuthorId: '/service/music/getMusicListByAuthorId',// 根据歌手id获取音乐列表
   getMusicDetail: '/service/music/getMusicDetail',// 歌曲详情（播放地址、总时长，按会员身份下发完整地址/试听地址）
+  getUserVipInfo: '/service/music/getUserVipInfo',// 查询当前用户会员情况（套餐/到期时间/是否会员/是否过期）
   circleWebsocket: '/service/circle/ws',// 音乐圈动态
   getCircleByLastUpdateTime:'/service/circle/getCircleByLastUpdateTime',// 音乐圈动态
   getChatHistory: "/service/agent/getChatHistory",// ai聊天

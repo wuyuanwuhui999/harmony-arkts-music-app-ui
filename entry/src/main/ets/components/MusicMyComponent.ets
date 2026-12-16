@@ -11,10 +11,11 @@ import {
   deleteFavoriteAuthorService,
   deleteMusicLikeService,
   getMusicListByFavoriteIdService,
-  getMusicLikeService
+  getMusicLikeService,
+  getUserVipInfoService
 } from '../service/Index';
 import { MusicAuthorInterface } from '../interface/Index';
-import { FavoriteDirectoryInterface, MusicInterface, UserDataInterface } from '../interface/Index';
+import { FavoriteDirectoryInterface, MusicInterface, UserDataInterface, VipInfoInterface } from '../interface/Index';
 import router from '@ohos.router';
 import MusicAvaterComponent from './MusicAvaterComponent';
 import BottomDialogComponent from './BottomDialogComponent';
@@ -41,6 +42,8 @@ export default struct MusicMyComponent {
   @State myFavoriteAuthorTotal: number = 0; // 我关注的歌手总数
   @State myRecordMusicTotal: number = 0; // 我听过的歌曲总数
   @State isShowAddDirectory: boolean = false; // 是否显示添加收藏夹弹窗
+  @State vipInfo: VipInfoInterface = {} as VipInfoInterface; // 当前用户会员信息
+  @State vipDays: number = 0; // 会员剩余天数（未过期）/ 已过期天数（已过期）
   private favoriteDialogController: CustomDialogController | null = null;
   private deleteDialogController: CustomDialogController | null = null;
 
@@ -143,6 +146,50 @@ export default struct MusicMyComponent {
       this.myRecordMusicTotal = res.total;
       this.myRecordMusicList = res.data;
     });
+    // 会员信息：expireTime 为 null 表示不是会员
+    getUserVipInfoService().then(res => {
+      this.vipInfo = res.data ?? ({} as VipInfoInterface);
+      this.vipDays = this.useVipDays();
+    }).catch((e: Error) => {
+      console.error(`获取会员信息失败: ${JSON.stringify(e)}`);
+    });
+  }
+
+  /**
+   * @description: 会员是否有效（expireTime 存在且晚于当前时间）
+   * @date: 2026-12-16 22:30
+   * @author wuwenqiang
+   */
+  useIsVipActive(): boolean {
+    const expireTime = this.vipInfo?.expireTime;
+    if (!expireTime) return false;
+    const expireDate = new Date(String(expireTime).replace(' ', 'T'));
+    if (isNaN(expireDate.getTime())) return false;
+    return expireDate.getTime() > Date.now();
+  }
+
+  /**
+   * @description: 会员剩余天数（未过期）/ 已过期天数（已过期），不足一天按一天算
+   * @date: 2026-12-16 22:31
+   * @author wuwenqiang
+   */
+  useVipDays(): number {
+    const expireTime = this.vipInfo?.expireTime;
+    if (!expireTime) return 0;
+    const expireDate = new Date(String(expireTime).replace(' ', 'T'));
+    if (isNaN(expireDate.getTime())) return 0;
+    const oneDayTime = 24 * 60 * 60 * 1000;
+    return Math.ceil(Math.abs(expireDate.getTime() - Date.now()) / oneDayTime);
+  }
+
+  /**
+   * @description: 会员天数标签文案：未过期显示剩余xx天，已过期显示已过期xx天
+   * @date: 2026-12-16 22:32
+   * @author wuwenqiang
+   */
+  useVipDayLabel(): string {
+    if (this.vipInfo?.isForever === 1) return '永久会员';
+    return this.useIsVipActive() ? `剩余${this.vipDays}天` : `已过期${this.vipDays}天`;
   }
 
   /**
@@ -216,7 +263,32 @@ export default struct MusicMyComponent {
         Row() {
           AvaterComponent({ dimensions: this.dimensions })
           Column() {
-            Text(this.userData?.username).fontWeight(FontWeight.Bold)
+            Row() {
+              Text(this.userData?.username).fontWeight(FontWeight.Bold)
+              // expireTime 为空表示不是当前用户会员，不显示 VIP 标签
+              if (this.vipInfo?.expireTime) {
+                Text('VIP')
+                  .fontSize(size.middleFont - 5)
+                  .fontColor(this.useIsVipActive() ? colors.primary : colors.gray)
+                  .border({
+                    width: 1,
+                    color: this.useIsVipActive() ? colors.primary : colors.gray,
+                    radius: size.smallBorderRaduis
+                  })
+                  .padding({ left: size.miniGap, right: size.miniGap })
+                  .margin({ left: size.smallGap })
+                Text(this.useVipDayLabel())
+                  .fontSize(size.middleFont - 5)
+                  .fontColor(this.useIsVipActive() ? colors.primary : colors.gray)
+                  .border({
+                    width: 1,
+                    color: this.useIsVipActive() ? colors.primary : colors.gray,
+                    radius: size.smallBorderRaduis
+                  })
+                  .padding({ left: size.miniGap, right: size.miniGap })
+                  .margin({ left: size.miniGap })
+              }
+            }.alignItems(VerticalAlign.Center)
             Text(this.userData?.sign).fontColor(colors.gray)
           }.layoutWeight(1).alignItems(HorizontalAlign.Start).margin({ left: size.middleGap })
 
@@ -224,6 +296,14 @@ export default struct MusicMyComponent {
             .height(size.bigIcon)
             .width(size.bigIcon)
             .onClick(() => router.pushUrl({ url: 'pages/UserPage' }))
+
+          // 不是会员（expireTime 为空）或会员已过期：编辑图标右边显示购买图标（购买功能后续实现，点击暂不处理）
+          if (!this.useIsVipActive()) {
+            Image($r('app.media.icon_shop'))
+              .height(size.bigIcon)
+              .width(size.bigIcon)
+              .margin({ left: size.smallGap })
+          }
         }.blockStyle().alignItems(VerticalAlign.Center)
 
         Column() {
