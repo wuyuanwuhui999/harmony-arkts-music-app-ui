@@ -292,18 +292,19 @@ export default struct MusicMyComponent {
             Text(this.userData?.sign).fontColor(colors.gray)
           }.layoutWeight(1).alignItems(HorizontalAlign.Start).margin({ left: size.middleGap })
 
+          Image($r('app.media.icon_shop'))
+              .height(size.middleIcon)
+              .width(size.middleIcon)
+              .margin({ left: size.smallGap })
+
+          Blank().width(size.middleGap)
+
           Image($r('app.media.icon_edit'))
-            .height(size.bigIcon)
-            .width(size.bigIcon)
+            .height(size.middleIcon)
+            .width(size.middleIcon)
             .onClick(() => router.pushUrl({ url: 'pages/UserPage' }))
 
-          // 不是会员（expireTime 为空）或会员已过期：编辑图标右边显示购买图标（购买功能后续实现，点击暂不处理）
-          if (!this.useIsVipActive()) {
-            Image($r('app.media.icon_shop'))
-              .height(size.bigIcon)
-              .width(size.bigIcon)
-              .margin({ left: size.smallGap })
-          }
+            
         }.blockStyle().alignItems(VerticalAlign.Center)
 
         Column() {
