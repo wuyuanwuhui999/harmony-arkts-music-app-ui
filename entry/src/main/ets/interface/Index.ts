@@ -97,7 +97,7 @@ export interface MusicAuthorInterface {
   rank : number,// 排名
   createTime: string,// 创建时间
   updateTime: string,// 更新时间
-  total: string// 歌曲总数
+  total?: string// 歌曲总数（getMusicAuthorList 返回，getFavoriteAuthor 等接口不返回）
   isLike:number
 }
 

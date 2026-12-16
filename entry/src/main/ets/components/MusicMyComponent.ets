@@ -508,7 +508,10 @@ export default struct MusicMyComponent {
                       .borderRadius(size.middleAvater)
                     Column() {
                       Text(item.authorName)
-                      Text(item.total.toString() + '首').fontColor(colors.gray)
+                      // getFavoriteAuthor 不返回 total（只有 getMusicAuthorList 返回），没有该字段时不显示歌曲数
+                      if (item.total) {
+                        Text(item.total.toString() + '首').fontColor(colors.gray)
+                      }
                     }.margin({ left: size.middleGap }).alignItems(HorizontalAlign.Start)
 
                     Blank()
