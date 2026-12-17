@@ -144,6 +144,33 @@ export const getUserVipInfoService = ():Promise<types.MyAwesomeData<types.VipInf
 }
 
 /**
+ * @description: 获取会员套餐列表（只返回上架套餐，无需登录）
+ * @date: 2026-12-16 23:10
+ * @author wuwenqiang
+ */
+export const getVipPackageListService = ():Promise<types.MyAwesomeData<Array<types.VipPackageInterface>>> => {
+  return httpRequest.get<Array<types.VipPackageInterface>>(api.getVipPackageList);
+}
+
+/**
+ * @description: 创建会员订单（只下单不改变会员状态，返回 orderNo）
+ * @date: 2026-12-16 23:11
+ * @author wuwenqiang
+ */
+export const createVipOrderService = (packageId:number):Promise<types.MyAwesomeData<types.VipOrderInterface>> => {
+  return httpRequest.post<types.VipOrderInterface>(`${api.createVipOrder}?packageId=${packageId}`);
+}
+
+/**
+ * @description: 支付会员订单（mock 支付），成功后开通/续费会员
+ * @date: 2026-12-16 23:12
+ * @author wuwenqiang
+ */
+export const payVipOrderService = (orderNo:string):Promise<types.MyAwesomeData<types.VipOrderInterface>> => {
+  return httpRequest.post<types.VipOrderInterface>(`${api.payVipOrder}?orderNo=${orderNo}`);
+}
+
+/**
  * @description: 获取推荐的歌手
  * @date: 2024-03-03 18:23
  * @author wuwenqiang

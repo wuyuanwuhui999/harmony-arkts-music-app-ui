@@ -351,3 +351,32 @@ export interface VipInfoInterface {
   packageName? : string, // 最近一次购买的套餐名称
   lastOrderNo? : string // 最近一次订单号
 }
+
+// 会员套餐字段（getVipPackageList）
+export interface VipPackageInterface {
+  id : number, // 套餐id
+  name : string, // 套餐名称
+  packageType : string, // duration=时长套餐 forever=永久
+  price : number, // 现价（元）
+  originalPrice? : number, // 原价（划线价）
+  durationDays : number, // 有效天数（永久套餐为0）
+  description? : string, // 套餐说明
+  benefit? : Array<string>, // 权益说明
+  isRecommend : number, // 是否推荐：1=推荐
+  sort : number, // 排序，越小越靠前
+  status : number // 1=上架 0=下架
+}
+
+// 会员订单字段（createVipOrder / payVipOrder）
+export interface VipOrderInterface {
+  orderNo : string, // 订单号
+  payStatus : number, // 0=待支付 1=已支付 2=已取消
+  payType? : string, // 支付方式（mock）
+  payTime? : string, // 支付时间
+  price : number, // 订单金额
+  packageId : number, // 套餐id
+  packageName : string, // 套餐名称
+  durationDays : number, // 有效天数
+  vipStartTime? : string, // 本单生效起点
+  vipExpireTime? : string // 本单生效后的到期时间
+}

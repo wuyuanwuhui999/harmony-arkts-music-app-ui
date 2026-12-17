@@ -41,6 +41,9 @@ export default {
   getMusicListByAuthorId: '/service/music/getMusicListByAuthorId',// 根据歌手id获取音乐列表
   getMusicDetail: '/service/music/getMusicDetail',// 歌曲详情（播放地址、总时长，按会员身份下发完整地址/试听地址）
   getUserVipInfo: '/service/music/getUserVipInfo',// 查询当前用户会员情况（套餐/到期时间/是否会员/是否过期）
+  getVipPackageList: '/service/music/getVipPackageList',// 会员套餐列表（上架套餐，按 sort 升序）
+  createVipOrder: '/service/music/createVipOrder',// 创建会员订单（待支付，返回 orderNo）
+  payVipOrder: '/service/music/payVipOrder',// 支付会员订单（mock 支付）并开通/续费会员
   circleWebsocket: '/service/circle/ws',// 音乐圈动态
   getCircleByLastUpdateTime:'/service/circle/getCircleByLastUpdateTime',// 音乐圈动态
   getChatHistory: "/service/agent/getChatHistory",// ai聊天

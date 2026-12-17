@@ -12,10 +12,13 @@ import {
   deleteMusicLikeService,
   getMusicListByFavoriteIdService,
   getMusicLikeService,
-  getUserVipInfoService
+  getUserVipInfoService,
+  getVipPackageListService,
+  createVipOrderService,
+  payVipOrderService
 } from '../service/Index';
 import { MusicAuthorInterface } from '../interface/Index';
-import { FavoriteDirectoryInterface, MusicInterface, UserDataInterface, VipInfoInterface } from '../interface/Index';
+import { FavoriteDirectoryInterface, MusicInterface, UserDataInterface, VipInfoInterface, VipPackageInterface, VipOrderInterface } from '../interface/Index';
 import router from '@ohos.router';
 import MusicAvaterComponent from './MusicAvaterComponent';
 import BottomDialogComponent from './BottomDialogComponent';
@@ -44,8 +47,13 @@ export default struct MusicMyComponent {
   @State isShowAddDirectory: boolean = false; // 是否显示添加收藏夹弹窗
   @State vipInfo: VipInfoInterface = {} as VipInfoInterface; // 当前用户会员信息
   @State vipDays: number = 0; // 会员剩余天数（未过期）/ 已过期天数（已过期）
+  @State vipPackageList: Array<VipPackageInterface> = []; // 会员套餐列表
+  @State selectVipPackageId: number = 0; // 选中的套餐id
+  @State vipOrder: VipOrderInterface = {} as VipOrderInterface; // 待支付的会员订单
   private favoriteDialogController: CustomDialogController | null = null;
   private deleteDialogController: CustomDialogController | null = null;
+  private vipPackageDialogController: CustomDialogController | null = null;
+  private vipPayDialogController: CustomDialogController | null = null;
 
   @Styles
   blockStyle(){
@@ -147,12 +155,251 @@ export default struct MusicMyComponent {
       this.myRecordMusicList = res.data;
     });
     // 会员信息：expireTime 为 null 表示不是会员
+    this.useGetVipInfo();
+  }
+
+  /**
+   * @description: 获取当前用户会员信息（进入页面和支付成功后都会调用，刷新 VIP 标签与剩余天数）
+   * @date: 2026-12-16 23:15
+   * @author wuwenqiang
+   */
+  useGetVipInfo() {
     getUserVipInfoService().then(res => {
       this.vipInfo = res.data ?? ({} as VipInfoInterface);
       this.vipDays = this.useVipDays();
     }).catch((e: Error) => {
       console.error(`获取会员信息失败: ${JSON.stringify(e)}`);
     });
+  }
+
+  /**
+   * @description: 打开会员套餐选择弹窗（先拉取上架套餐列表）
+   * @date: 2026-12-16 23:16
+   * @author wuwenqiang
+   */
+  useOpenVipPackageDialog() {
+    getVipPackageListService().then(res => {
+      this.vipPackageList = res.data ?? [];
+      if (this.vipPackageList.length === 0) {
+        promptAction.showToast({ message: '暂无可购买的套餐', duration: 2000 });
+        return;
+      }
+      if (!this.vipPackageList.some(item => item.id === this.selectVipPackageId)) {
+        this.selectVipPackageId = this.vipPackageList[0].id; // 默认选中第一个套餐
+      }
+      this.vipPackageDialogController = new CustomDialogController({
+        customStyle: true,
+        builder: BottomDialogComponent({
+          dialogHeight: '60%',
+          builder: this.vipPackageBuilder.bind(this)
+        }),
+        alignment: DialogAlignment.Bottom,
+      });
+      this.vipPackageDialogController.open();
+    }).catch((e: Error) => {
+      console.error(`获取会员套餐失败: ${JSON.stringify(e)}`);
+      promptAction.showToast({ message: '获取套餐失败', duration: 2000 });
+    });
+  }
+
+  /**
+   * @description: 选择套餐
+   * @date: 2026-12-16 23:17
+   * @author wuwenqiang
+   */
+  useSelectVipPackage(packageId: number) {
+    this.selectVipPackageId = packageId;
+  }
+
+  /**
+   * @description: 点击购买：创建会员订单，成功后弹出确认支付弹窗
+   * @date: 2026-12-16 23:18
+   * @author wuwenqiang
+   */
+  useCreateVipOrder() {
+    const vipPackage = this.vipPackageList.find(item => item.id === this.selectVipPackageId);
+    if (vipPackage == null) {
+      promptAction.showToast({ message: '请选择套餐', duration: 2000 });
+      return;
+    }
+    createVipOrderService(vipPackage.id).then(res => {
+      if (res.status === 'SUCCESS' && res.data?.orderNo) {
+        this.vipOrder = res.data;
+        this.vipPackageDialogController?.close();
+        this.useOpenVipPayDialog();
+      } else {
+        promptAction.showToast({ message: res.msg ?? '创建订单失败', duration: 2000 });
+      }
+    }).catch((e: Error) => {
+      console.error(`创建会员订单失败: ${JSON.stringify(e)}`);
+      promptAction.showToast({ message: '创建订单失败', duration: 2000 });
+    });
+  }
+
+  /**
+   * @description: 打开确认支付弹窗（显示套餐名称和价格）
+   * @date: 2026-12-16 23:19
+   * @author wuwenqiang
+   */
+  useOpenVipPayDialog() {
+    this.vipPayDialogController = new CustomDialogController({
+      customStyle: true,
+      builder: BottomDialogComponent({
+        dialogHeight: '40%',
+        builder: this.vipPayBuilder.bind(this)
+      }),
+      alignment: DialogAlignment.Bottom,
+    });
+    this.vipPayDialogController.open();
+  }
+
+  /**
+   * @description: 确认支付（mock 支付），成功后重新获取会员信息刷新 VIP 标签与剩余天数
+   * @date: 2026-12-16 23:20
+   * @author wuwenqiang
+   */
+  usePayVipOrder() {
+    const orderNo = this.vipOrder?.orderNo;
+    if (!orderNo) {
+      promptAction.showToast({ message: '订单不存在', duration: 2000 });
+      return;
+    }
+    payVipOrderService(orderNo).then(res => {
+      if (res.status === 'SUCCESS') {
+        this.vipPayDialogController?.close();
+        promptAction.showToast({ message: res.msg || '支付成功', duration: 2000 });
+        this.useGetVipInfo(); // 支付成功后刷新会员标签和剩余天数
+      } else {
+        promptAction.showToast({ message: res.msg ?? '支付失败', duration: 2000 });
+      }
+    }).catch((e: Error) => {
+      console.error(`支付会员订单失败: ${JSON.stringify(e)}`);
+      promptAction.showToast({ message: '支付失败', duration: 2000 });
+    });
+  }
+
+  /**
+   * @description: 会员套餐选择弹窗内容（网格三列，套餐多时自动换行并滚动）
+   * @date: 2026-12-16 23:21
+   * @author wuwenqiang
+   */
+  @Builder
+  vipPackageBuilder() {
+    Column() {
+      Row() {
+        Blank().width(size.smallIcon).height(size.smallIcon).margin({ right: size.middleGap })
+        Text('选择会员套餐')
+          .padding(size.middleGap)
+          .textAlign(TextAlign.Center)
+          .border({
+            width: { bottom: 1 },
+            color: { bottom: colors.borderColor },
+            style: { bottom: BorderStyle.Solid }
+          }).layoutWeight(1)
+        Image($r("app.media.icon_close"))
+          .width(size.smallIcon)
+          .height(size.smallIcon)
+          .opacity(size.opacity)
+          .margin({ right: size.middleGap })
+          .onClick(() => {
+            this.vipPackageDialogController?.close()
+          })
+      }.justifyContent(FlexAlign.Center)
+
+      Grid() {
+        ForEach(this.vipPackageList, (item: VipPackageInterface) => {
+          GridItem() {
+            Column() {
+              Text(item.name).fontWeight(FontWeight.Bold)
+              Text(`¥${item.price.toFixed(2)}`)
+                .fontColor(colors.primary)
+                .fontSize(size.bigFont)
+                .fontWeight(FontWeight.Bold)
+                .margin({ top: size.smallGap, bottom: size.smallGap })
+              Text(item.description ?? '')
+                .fontColor(colors.gray)
+                .fontSize(size.middleFont - 5)
+                .textAlign(TextAlign.Center)
+            }
+            .width('100%')
+            .height('100%')
+            .justifyContent(FlexAlign.Center)
+            .padding(size.smallGap)
+            .border({
+              width: this.selectVipPackageId === item.id ? 2 : 1,
+              color: colors.primary,
+              radius: size.smallBorderRaduis
+            })
+            .backgroundColor(this.selectVipPackageId === item.id ? colors.pageBackground : colors.white)
+            .onClick(() => {
+              this.useSelectVipPackage(item.id);
+            })
+          }
+        }, (item: VipPackageInterface) => item.id.toString())
+      }
+      .columnsTemplate('1fr 1fr 1fr')
+      .columnsGap(size.smallGap)
+      .rowsGap(size.smallGap)
+      .padding({ left: size.middleGap, right: size.middleGap, top: size.middleGap })
+      .layoutWeight(1)
+
+      Button('购买', { type: ButtonType.Capsule, stateEffect: true })
+        .backgroundColor(colors.primary)
+        .width('80%')
+        .height(size.btnHeight)
+        .margin({ top: size.smallGap, bottom: size.middleGap })
+        .onClick(() => {
+          this.useCreateVipOrder()
+        })
+    }.width('100%').height('100%')
+  }
+
+  /**
+   * @description: 确认支付弹窗内容（套餐名称 + 价格 + 确认支付按钮）
+   * @date: 2026-12-16 23:22
+   * @author wuwenqiang
+   */
+  @Builder
+  vipPayBuilder() {
+    Column() {
+      Row() {
+        Blank().width(size.smallIcon).height(size.smallIcon).margin({ right: size.middleGap })
+        Text('确认支付')
+          .padding(size.middleGap)
+          .textAlign(TextAlign.Center)
+          .border({
+            width: { bottom: 1 },
+            color: { bottom: colors.borderColor },
+            style: { bottom: BorderStyle.Solid }
+          }).layoutWeight(1)
+        Image($r("app.media.icon_close"))
+          .width(size.smallIcon)
+          .height(size.smallIcon)
+          .opacity(size.opacity)
+          .margin({ right: size.middleGap })
+          .onClick(() => {
+            this.vipPayDialogController?.close()
+          })
+      }.justifyContent(FlexAlign.Center)
+
+      Column() {
+        Text(this.vipOrder?.packageName ?? '').fontWeight(FontWeight.Bold)
+        Text(`¥${(this.vipOrder?.price ?? 0).toFixed(2)}`)
+          .fontColor(colors.primary)
+          .fontSize(size.bigFont)
+          .fontWeight(FontWeight.Bold)
+          .margin({ top: size.middleGap })
+      }.layoutWeight(1).justifyContent(FlexAlign.Center)
+
+      Button('确认支付', { type: ButtonType.Capsule, stateEffect: true })
+        .backgroundColor(colors.primary)
+        .width('80%')
+        .height(size.btnHeight)
+        .margin({ bottom: size.middleGap })
+        .onClick(() => {
+          this.usePayVipOrder()
+        })
+    }.width('100%').height('100%')
   }
 
   /**
@@ -296,6 +543,9 @@ export default struct MusicMyComponent {
               .height(size.middleIcon)
               .width(size.middleIcon)
               .margin({ left: size.smallGap })
+              .onClick(() => {
+                this.useOpenVipPackageDialog(); // 点击购买图标：弹出套餐选择弹窗
+              })
 
           Blank().width(size.middleGap)
 
