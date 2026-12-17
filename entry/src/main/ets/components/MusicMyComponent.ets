@@ -320,9 +320,11 @@ export default struct MusicMyComponent {
                 .fontColor(colors.gray)
                 .fontSize(size.middleFont - 5)
                 .textAlign(TextAlign.Center)
+                .maxLines(2)
+                .textOverflow({ overflow: TextOverflow.Ellipsis })
             }
             .width('100%')
-            .height('100%')
+            .height(size.barHeight * 2) // 固定套餐卡片高度，避免撑满弹窗剩余空间
             .justifyContent(FlexAlign.Center)
             .padding(size.smallGap)
             .border({
