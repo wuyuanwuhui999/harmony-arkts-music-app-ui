@@ -40,13 +40,15 @@ export default {
   getMusicAuthorCategory: '/service/music/getMusicAuthorCategory',// 获取歌手分类
   getMusicListByAuthorId: '/service/music/getMusicListByAuthorId',// 根据歌手id获取音乐列表
   getMusicDetail: '/service/music/getMusicDetail',// 歌曲详情（播放地址、总时长，按会员身份下发完整地址/试听地址）
-  getUserVipInfo: '/service/music/getUserVipInfo',// 查询当前用户会员情况（套餐/到期时间/是否会员/是否过期）
-  getVipPackageList: '/service/music/getVipPackageList',// 会员套餐列表（上架套餐，按 sort 升序）
-  createVipOrder: '/service/music/createVipOrder',// 创建会员订单（待支付，返回 orderNo）
-  payVipOrder: '/service/music/payVipOrder',// 支付会员订单（mock 支付）并开通/续费会员
   circleWebsocket: '/service/circle/ws',// 音乐圈动态
   getCircleByLastUpdateTime:'/service/circle/getCircleByLastUpdateTime',// 音乐圈动态
   getChatHistory: "/service/agent/getChatHistory",// ai聊天
   chatWs: "/service/agent/ws/chat",// ai聊天
   getModelList:"/service/chat/getModelList",
+
+  // 会员模块（pay-service，网关前缀 /service/pay/**）
+  getUserVipInfo: '/service/pay/getUserVipInfo',// 查询当前用户会员情况（套餐/到期时间/是否会员/是否过期）
+  getVipPackageList: '/service/pay/getVipPackageList',// 会员套餐列表（上架套餐，按 sort 升序）
+  createVipOrder: '/service/pay/createVipOrder',// 创建会员订单（待支付，返回 orderNo）
+  payVipOrder: '/service/pay/payVipOrder',// 支付会员订单（mock 支付）并开通/续费会员
 };
