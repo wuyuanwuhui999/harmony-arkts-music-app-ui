@@ -367,11 +367,8 @@ export default struct MusicSearchPage {
         .justifyContent(FlexAlign.Center)
         .alignItems(VerticalAlign.Center)
 
-        // 右侧占位：透明但占位，保证中间搜索模式区域居中
-        Image($r('app.media.icon_back'))
-          .width(size.smallIcon)
-          .height(size.smallIcon)
-          .opacity(0)
+        // 右侧占位：Blank 占位与左侧返回图标等宽，保证中间搜索模式区域居中
+        Blank().width(size.smallIcon).height(size.smallIcon)
       }
       .width('100%')
       .padding(size.middleGap)
