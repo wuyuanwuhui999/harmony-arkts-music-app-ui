@@ -1,11 +1,11 @@
 import * as colors from '../theme/color';
 import * as size from '../theme/size';
 import router from '@ohos.router';
-import { MusicInterface, MusicItemParamsInterface, MusicStorageInterface } from '../interface/Index';
+import { ChatModelInterface, MusicInterface, MusicItemParamsInterface, MusicStorageInterface } from '../interface/Index';
 import TitleComponent from '../components/TitleComponent';
 import { HOST, MUSIC_SEARCH, MUSIC_STORAGE } from '../common/constant';
 import { LIKE_INNER_EVENT } from '../common/config';
-import { deleteMusicLikeService, insertMusicLikeService, searchMusicService } from '../service/Index';
+import { deleteMusicLikeService, getModelListService, insertMusicLikeService, searchMusicService } from '../service/Index';
 import { useAppStorage, useUpdateStorage } from '../utils/common';
 import promptAction from '@ohos.promptAction';
 import display from '@ohos.display';
@@ -25,6 +25,11 @@ export default struct MusicSearchPage {
   private pageSize: number = 20;
   private loadingMore: boolean = false;
   @StorageLink(MUSIC_STORAGE) musicStorage: MusicStorageInterface = useAppStorage()
+  @State searchMode: string = 'normal'; // 搜索模式：normal=普通搜索 smart=智能搜索
+  @State modelList: Array<ChatModelInterface> = []; // 智能搜索可选模型列表
+  @State selectModelIndex: number = 0; // 选中的模型下标
+  @State showModePopup: boolean = false; // 是否显示搜索模式选择弹窗
+  @State showModelPopup: boolean = false; // 是否显示模型列表选择弹窗
 
   @Styles
   blockStyle(){
@@ -50,6 +55,120 @@ export default struct MusicSearchPage {
   }
 
   /**
+   * @description: 加载智能搜索可选模型列表（第一条作为默认模型）
+   * @date: 2026-12-19 14:10
+   * @author wuwenqiang
+   */
+  useGetModelList() {
+    if (this.modelList.length > 0) {
+      return;
+    }
+    getModelListService().then((res) => {
+      this.modelList = res.data ?? [];
+      this.selectModelIndex = 0; // 第一条作为默认模型
+    }).catch((e: Error) => {
+      console.error(`获取模型列表失败: ${JSON.stringify(e)}`);
+    });
+  }
+
+  /**
+   * @description: 切换搜索模式（切到智能搜索时加载模型列表）
+   * @date: 2026-12-19 14:11
+   * @author wuwenqiang
+   */
+  useSelectSearchMode(mode: string) {
+    this.showModePopup = false;
+    this.searchMode = mode;
+    if (mode === 'smart') {
+      this.useGetModelList();
+    }
+  }
+
+  /**
+   * @description: 选中模型
+   * @date: 2026-12-19 14:12
+   * @author wuwenqiang
+   */
+  useSelectModel(index: number) {
+    this.selectModelIndex = index;
+    this.showModelPopup = false;
+  }
+
+  /**
+   * @description: 搜索模式标题
+   * @date: 2026-12-19 14:13
+   * @author wuwenqiang
+   */
+  useSearchModeTitle(): string {
+    return this.searchMode === 'smart' ? '智能搜索' : '普通搜索';
+  }
+
+  /**
+   * @description: 当前选中模型名称
+   * @date: 2026-12-19 14:14
+   * @author wuwenqiang
+   */
+  useModelName(): string {
+    const model = this.modelList[this.selectModelIndex];
+    return model ? model.modelName : '模型加载中';
+  }
+
+  /**
+   * @description: 当前选中模型id（智能搜索传给 searchMusic 的 modelId）
+   * @date: 2026-12-19 14:15
+   * @author wuwenqiang
+   */
+  useModelId(): string {
+    const model = this.modelList[this.selectModelIndex];
+    return this.searchMode === 'smart' && model ? String(model.id) : '';
+  }
+
+  /**
+   * @description: 搜索模式选择弹窗（普通搜索 / 智能搜索）
+   * @date: 2026-12-19 14:16
+   * @author wuwenqiang
+   */
+  @Builder
+  searchModePopupBuilder() {
+    Column() {
+      Text('普通搜索')
+        .fontSize(size.middleFont)
+        .fontColor(this.searchMode === 'normal' ? colors.primary : colors.black)
+        .padding(size.middleGap)
+        .onClick(() => this.useSelectSearchMode('normal'))
+      Divider().height(1).color(colors.borderColor)
+      Text('智能搜索')
+        .fontSize(size.middleFont)
+        .fontColor(this.searchMode === 'smart' ? colors.primary : colors.black)
+        .padding(size.middleGap)
+        .onClick(() => this.useSelectSearchMode('smart'))
+    }
+    .backgroundColor(colors.white)
+    .borderRadius(size.smallBorderRaduis)
+  }
+
+  /**
+   * @description: 模型列表选择弹窗
+   * @date: 2026-12-19 14:17
+   * @author wuwenqiang
+   */
+  @Builder
+  modelPopupBuilder() {
+    Scroll() {
+      Column() {
+        ForEach(this.modelList, (item: ChatModelInterface, index: number) => {
+          Text(item.modelName)
+            .fontSize(size.middleFont)
+            .fontColor(index === this.selectModelIndex ? colors.primary : colors.black)
+            .padding(size.middleGap)
+            .onClick(() => this.useSelectModel(index))
+        }, (item: ChatModelInterface) => item.id.toString())
+      }.backgroundColor(colors.white).borderRadius(size.smallBorderRaduis)
+    }
+    .constraintSize({ maxHeight: size.textareaHeight })
+  }
+
+  /**
    * @description: 音乐搜索
    * @date: 2024-07-06 09:04
    * @author wuwenqiang
@@ -70,7 +189,7 @@ export default struct MusicSearchPage {
     // 搜索记录写入缓存
     PersistentStorage.PersistProp<Array<string>>(MUSIC_SEARCH, this.searchRecordList);
     // 搜索
-    searchMusicService(encodeURIComponent(this.searchKeyWord), this.pageNum, this.pageSize).then((res) => {
+    searchMusicService(encodeURIComponent(this.searchKeyWord), this.pageNum, this.pageSize, this.searchMode, this.useModelId()).then((res) => {
       this.searchMusicList = res.data;
       this.total = res.total;
     }).finally(() => this.loading = false);
@@ -87,7 +206,7 @@ export default struct MusicSearchPage {
         return;
       }
       this.loadingMore = true;
-      searchMusicService(encodeURIComponent(this.searchKeyWord), this.pageNum, this.pageSize).then((res) => {
+      searchMusicService(encodeURIComponent(this.searchKeyWord), this.pageNum, this.pageSize, this.searchMode, this.useModelId()).then((res) => {
         this.searchMusicList.push(...res.data);
       }).finally(() => this.loadingMore = false);
     }
@@ -173,7 +292,94 @@ export default struct MusicSearchPage {
 
   build() {
     Column() {
-      Row({ space: size.middleGap }) {
+      // 标题栏：返回 + 搜索模式（普通搜索/智能搜索），智能搜索时再显示「｜ 模型名称」
+      Row() {
+        Image($r('app.media.icon_back'))
+          .width(size.smallIcon)
+          .height(size.smallIcon)
+          .opacity(size.opacity)
+          .onClick(() => {
+            router.back();
+          })
+
+        Row() {
+          // 搜索模式：点击弹出 普通搜索 / 智能搜索
+          Row({ space: size.smallGap }) {
+            Text(this.useSearchModeTitle()).fontSize(size.middleFont).fontColor(colors.black)
+            Image($r('app.media.icon_down'))
+              .width(size.smallIcon * 0.7)
+              .height(size.smallIcon * 0.7)
+              .opacity(size.opacity)
+          }
+          .onClick(() => {
+            this.showModePopup = true;
+          })
+          .bindPopup(this.showModePopup, {
+            builder: this.searchModePopupBuilder,
+            placement: Placement.Bottom,
+            popupColor: colors.white,
+            onStateChange: (e) => {
+              if (!e.isVisible) {
+                this.showModePopup = false;
+              }
+            }
+          })
+
+          if (this.searchMode === 'smart') {
+            Text('｜').fontSize(size.middleFont).fontColor(colors.gray)
+
+            // 模型名称：点击弹出模型列表
+            Row({ space: size.smallGap }) {
+              Text(this.useModelName())
+                .fontSize(size.middleFont)
+                .fontColor(colors.gray)
+                .maxLines(1)
+                .textOverflow({ overflow: TextOverflow.Ellipsis })
+              if (this.showModelPopup) {
+                // 展开模型列表时：向右的箭头顺时针旋转 90 度
+                Image($r('app.media.icon_arrow'))
+                  .width(size.smallIcon * 0.7)
+                  .height(size.smallIcon * 0.7)
+                  .rotate({ angle: 90 })
+              } else {
+                Image($r('app.media.icon_down'))
+                  .width(size.smallIcon * 0.7)
+                  .height(size.smallIcon * 0.7)
+                  .opacity(size.opacity)
+              }
+            }
+            .onClick(() => {
+              this.showModelPopup = true;
+            })
+            .bindPopup(this.showModelPopup, {
+              builder: this.modelPopupBuilder,
+              placement: Placement.Bottom,
+              popupColor: colors.white,
+              onStateChange: (e) => {
+                if (!e.isVisible) {
+                  this.showModelPopup = false;
+                }
+              }
+            })
+          }
+        }
+        .layoutWeight(1)
+        .justifyContent(FlexAlign.Center)
+        .alignItems(VerticalAlign.Center)
+
+        // 右侧占位，保证标题居中
+        Image($r('app.media.icon_back'))
+          .width(size.smallIcon)
+          .height(size.smallIcon)
+          .visibility(Visibility.Hidden)
+      }
+      .width('100%')
+      .padding(size.middleGap)
+      .backgroundColor(colors.white)
+      .alignItems(VerticalAlign.Center)
+
+      Column() {
+        Row({ space: size.middleGap }) {
         Row() {
           TextInput({
             text: this.searchKeyWord,
@@ -278,9 +484,11 @@ export default struct MusicSearchPage {
         }.blockStyle()
       }
     }
+      .padding({ left: size.middleGap, right: size.middleGap })
+      .layoutWeight(1)
+    }
     .width('100%')
     .height('100%')
     .backgroundColor(colors.pageBackground)
-    .padding({ left: size.middleGap, right: size.middleGap, })
   }
 }

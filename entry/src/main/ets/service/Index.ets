@@ -3,6 +3,7 @@ import httpRequest from '../utils/HttpUtil';
 import * as types from '../interface/Index'
 import { SocialEnum } from '../common/enum';
 import { DEVICE_INFO } from '../common/constant';
+import { COMPANY_ID } from '../common/config';
 import CryptoJS from '@ohos/crypto-js';
 /**
  * @description: 登录
@@ -352,12 +353,16 @@ export const deleteFavoriteDirectoryService = (favoriteId:number):Promise<types.
 }
 
 /**
- * @description: 音乐搜索
+ * @description: 音乐搜索（searchMode：normal=普通搜索 smart=智能搜索，智能搜索需传 modelId）
  * @date: 2024-07-06 09:01
  * @author wuwenqiang
  */
-export const searchMusicService = (keyword:string,pageNum:number,pageSize:number):Promise<types.MyAwesomeData<Array<types.MusicInterface>>> => {
-  return httpRequest.get<Array<types.MusicInterface>>(`${api.searchMusic}?keyword=${keyword}&pageNum=${pageNum}&pageSize=${pageSize}`);
+export const searchMusicService = (keyword:string,pageNum:number,pageSize:number,searchMode:string = 'normal',modelId:string = ''):Promise<types.MyAwesomeData<Array<types.MusicInterface>>> => {
+  let url = `${api.searchMusic}?keyword=${keyword}&pageNum=${pageNum}&pageSize=${pageSize}&searchMode=${searchMode}`;
+  if (searchMode === 'smart' && modelId) {
+    url += `&modelId=${modelId}`; // 智能搜索必传 modelId
+  }
+  return httpRequest.get<Array<types.MusicInterface>>(url);
 }
 
 /**
@@ -405,8 +410,8 @@ export const getTopCommentListService = (relationId:number,type:string,pageNum:n
   return httpRequest.get<Array<types.CommentInterface>>(`${api.getTopCommentList}?relationId=${relationId}&type=${type}&pageSize=${pageSize}&pageNum=${pageNum}`);
 }
 
-export const getModelListService = ():Promise<types.MyAwesomeData<Array<types.ChatModelInterface>>> => {
-  return httpRequest.get<Array<types.ChatModelInterface>>(api.getModelList)
+export const getModelListService = (companyId:string = COMPANY_ID):Promise<types.MyAwesomeData<Array<types.ChatModelInterface>>> => {
+  return httpRequest.get<Array<types.ChatModelInterface>>(`${api.getModelList}?companyId=${companyId}`)
 }
 
 /**
