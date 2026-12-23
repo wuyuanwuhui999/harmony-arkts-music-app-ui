@@ -12,6 +12,7 @@ export interface MyAwesomeData<T> {
 
 export interface DeviceInterface{
   musicId:number|null
+  categoryId?:number // 播放时所在分类id（仅分类列表的歌曲有，不传则不写分类统计）
   version:string,
   platform:string,
   device:string
@@ -59,6 +60,7 @@ export interface MusicInterface  {
   playUrl : string, // 网络播放地址
   localPlayUrl : string, // 本地播放地址（列表接口不返回，播放地址统一走 getMusicDetail）
   localPreviewUrl? : string, // 本地试听地址（会员歌曲非会员播放试听地址）
+  categoryId? : number, // 分类id（getMusicListByCategoryId 返回，播放时回传给 insertMusicRecord）
   duration? : number, // 歌曲总时长（秒），getMusicDetail 等接口返回
   needVip? : number, // 是否需要会员：1=会员专享 0=免费
   isPreview? : boolean, // 当前下发的是否为试听地址

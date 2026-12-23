@@ -262,11 +262,11 @@ export const getMusicRecordService = (pageNum:number,pageSize:number):Promise<ty
 }
 
 /**
- * @description: 插入播放记录
+ * @description: 插入播放记录（categoryId 可选：分类列表的歌曲才带，搜索/歌手等列表没有就不传）
  * @date: 2024-03-17 22:12
  * @author wuwenqiang
  */
-export const insertMusicRecordService = (musicId:number):Promise<types.MyAwesomeData<number>> => {
+export const insertMusicRecordService = (musicId:number, categoryId?:number):Promise<types.MyAwesomeData<number>> => {
   const deviceInterface:types.DeviceInterface = AppStorage.Get<types.DeviceInterface>(DEVICE_INFO) as types.DeviceInterface
   // 手动合并对象属性，避免使用展开运算符
   const params:types.DeviceInterface = {
@@ -275,6 +275,9 @@ export const insertMusicRecordService = (musicId:number):Promise<types.MyAwesome
     platform: deviceInterface.platform,
     device: deviceInterface.device
   };
+  if (categoryId) {
+    params.categoryId = categoryId; // 有 categoryId 才传，没有则不传该字段
+  }
   return httpRequest.post<number>(api.insertMusicRecord,params);
 }
 

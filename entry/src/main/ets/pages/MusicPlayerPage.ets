@@ -219,7 +219,7 @@ struct MusicPlayerPage {
             this.musicStorage.audio?.prepare();
             break;
           case 'prepared': // prepare调用成功后上报该状态机
-            this.musicStorage.audio?.play().then(() => insertMusicRecordService(this.musicStorage.musicItem?.id??-1)); // 调用播放接口开始播放
+            this.musicStorage.audio?.play().then(() => insertMusicRecordService(this.musicStorage.musicItem?.id??-1, this.musicStorage.musicItem?.categoryId)); // 调用播放接口开始播放
             break;
           case 'playing': // play成功调用后触发该状态机上报
             this.musicStorage.isPlaying = true;
@@ -233,7 +233,7 @@ struct MusicPlayerPage {
               this.useSkipMusic();
             } else if (this.musicStorage.loop === LoopMode.REPEAT) {
               // 单曲循环：原生 loop 会自动重播当前歌曲，每循环一遍上报一次播放记录
-              insertMusicRecordService(this.musicStorage.musicItem?.id ?? -1);
+              insertMusicRecordService(this.musicStorage.musicItem?.id ?? -1, this.musicStorage.musicItem?.categoryId);
             } else {
               this.useTabNextMusic();
             }
