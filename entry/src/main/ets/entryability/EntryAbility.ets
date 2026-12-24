@@ -1,14 +1,18 @@
 import UIAbility from '@ohos.app.ability.UIAbility';
+import AbilityConstant from '@ohos.app.ability.AbilityConstant';
+import Want from '@ohos.app.ability.Want';
 import hilog from '@ohos.hilog';
 import window from '@ohos.window';
+import { useReportPlayDurationOnExit } from '../utils/common';
 
 export default class EntryAbility extends UIAbility {
-  onCreate(want, launchParam) {
+  onCreate(want: Want, launchParam: AbilityConstant.LaunchParam) {
     hilog.info(0x0000, 'testTag', '%{public}s', 'Ability onCreate');
   }
 
   onDestroy() {
     hilog.info(0x0000, 'testTag', '%{public}s', 'Ability onDestroy');
+    useReportPlayDurationOnExit(); // 退出 app 时上报播放时长
   }
 
   onWindowStageCreate(windowStage: window.WindowStage) {
@@ -37,5 +41,6 @@ export default class EntryAbility extends UIAbility {
   onBackground() {
     // Ability has back to background
     hilog.info(0x0000, 'testTag', '%{public}s', 'Ability onBackground');
+    useReportPlayDurationOnExit(); // 退出 app 时上报播放时长
   }
 }

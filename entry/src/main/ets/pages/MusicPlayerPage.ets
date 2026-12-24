@@ -8,7 +8,7 @@ import { SocialEnum } from '../common/enum';
 import Lyric,{LineInterface} from '../utils/Lyric';
 import media from '@ohos.multimedia.media';
 import { formatSecond,useUpdateStorage, useAppStorage} from '../utils/common';
-import { deleteMusicLikeService, getMusicDetailService, insertMusicLikeService, insertMusicRecordService, isMusicFavoriteService } from '../service/Index';
+import { deleteMusicLikeService, getMusicDetailService, insertMusicLikeService, insertMusicRecordService, isMusicFavoriteService, updateMusicRecordPlayDurationService } from '../service/Index';
 import promptAction from '@ohos.promptAction';
 import emitter from '@ohos.events.emitter'
 import BottomDialogComponent from '../components/BottomDialogComponent';
@@ -219,7 +219,13 @@ struct MusicPlayerPage {
             this.musicStorage.audio?.prepare();
             break;
           case 'prepared': // prepare调用成功后上报该状态机
-            this.musicStorage.audio?.play().then(() => insertMusicRecordService(this.musicStorage.musicItem?.id??-1, this.musicStorage.musicItem?.categoryId)); // 调用播放接口开始播放
+            this.musicStorage.audio?.play().then(() => {
+              // 记录本次播放记录id，播完/切歌/退出 app 时用它上报播放时长
+              insertMusicRecordService(this.musicStorage.musicItem?.id ?? -1, this.musicStorage.musicItem?.categoryId).then((res) => {
+                this.musicStorage.recordId = res.data?.id ?? 0;
+                this.musicStorage.playDuration = 0;
+              });
+            }); // 调用播放接口开始播放
             break;
           case 'playing': // play成功调用后触发该状态机上报
             this.musicStorage.isPlaying = true;
@@ -228,12 +234,16 @@ struct MusicPlayerPage {
             this.musicStorage.isPlaying = false;
             break;
           case 'completed': // 播放结束后触发该状态机上报
+            this.useReportPlayDuration(); // 播完先上报本次播放时长
             if (this.isPreview) {
               // 试听只有总时长的一半，播完直接播放下一首
               this.useSkipMusic();
             } else if (this.musicStorage.loop === LoopMode.REPEAT) {
               // 单曲循环：原生 loop 会自动重播当前歌曲，每循环一遍上报一次播放记录
-              insertMusicRecordService(this.musicStorage.musicItem?.id ?? -1, this.musicStorage.musicItem?.categoryId);
+              insertMusicRecordService(this.musicStorage.musicItem?.id ?? -1, this.musicStorage.musicItem?.categoryId).then((res) => {
+                this.musicStorage.recordId = res.data?.id ?? 0; // 新一轮循环用新的记录id
+                this.musicStorage.playDuration = 0;
+              });
             } else {
               this.useTabNextMusic();
             }
@@ -251,6 +261,7 @@ struct MusicPlayerPage {
     // 当前播放时长
     this.musicStorage.audio?.on('timeUpdate',(millisecond:number)=>{
       this.currentTime = millisecond;
+      this.musicStorage.playDuration = Math.floor(millisecond / 1000); // 播放时长（秒），上报时用
       this.angle += 5;
       if(this.angle === 360)this.angle = 0;
       if(this.duration){
@@ -261,11 +272,27 @@ struct MusicPlayerPage {
   }
 
   /**
+   * @description: 上报本次播放时长（播完 / 切歌时调用；同一条播放记录只上报一次）
+   * @date: 2026-12-24 23:45
+   * @author wuwenqiang
+   */
+  useReportPlayDuration() {
+    const recordId = this.musicStorage.recordId ?? 0;
+    const playDuration = this.musicStorage.playDuration ?? 0;
+    if (recordId > 0 && playDuration > 0) {
+      updateMusicRecordPlayDurationService(recordId, playDuration);
+    }
+    this.musicStorage.recordId = 0; // 已上报，清空避免重复上报
+    this.musicStorage.playDuration = 0;
+  }
+
+  /**
    * @description: 切换音乐
    * @date: 2024-06-05 23:38
    * @author wuwenqiang
    */
   async useTabMusic(){
+    this.useReportPlayDuration(); // 切歌前先把上一首的播放时长上报
     this.musicStorage.musicItem = this.musicStorage.musicList[this.musicStorage.playIndex];
     this.musicStorage.audio?.reset();
     this.removeMusic();

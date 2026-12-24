@@ -266,7 +266,7 @@ export const getMusicRecordService = (pageNum:number,pageSize:number):Promise<ty
  * @date: 2024-03-17 22:12
  * @author wuwenqiang
  */
-export const insertMusicRecordService = (musicId:number, categoryId?:number):Promise<types.MyAwesomeData<number>> => {
+export const insertMusicRecordService = (musicId:number, categoryId?:number):Promise<types.MyAwesomeData<types.MusicRecordInterface>> => {
   const deviceInterface:types.DeviceInterface = AppStorage.Get<types.DeviceInterface>(DEVICE_INFO) as types.DeviceInterface
   // 手动合并对象属性，避免使用展开运算符
   const params:types.DeviceInterface = {
@@ -278,7 +278,20 @@ export const insertMusicRecordService = (musicId:number, categoryId?:number):Pro
   if (categoryId) {
     params.categoryId = categoryId; // 有 categoryId 才传，没有则不传该字段
   }
-  return httpRequest.post<number>(api.insertMusicRecord,params);
+  return httpRequest.post<types.MusicRecordInterface>(api.insertMusicRecord,params);
+}
+
+/**
+ * @description: 上报播放时长（播完/切歌/退出 app 时调用，recordId 为 insertMusicRecord 返回的 data.id）
+ * @date: 2026-12-24 23:40
+ * @author wuwenqiang
+ */
+export const updateMusicRecordPlayDurationService = (recordId:number, playDuration:number):Promise<types.MyAwesomeData<types.MusicRecordDurationInterface>> => {
+  const params:types.MusicRecordDurationParamsInterface = {
+    recordId: recordId,
+    playDuration: playDuration
+  };
+  return httpRequest.post<types.MusicRecordDurationInterface>(api.updateMusicRecordPlayDuration, params);
 }
 
 /**

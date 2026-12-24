@@ -2,6 +2,7 @@ import { LoopMode, MusicStorageInterface } from '../interface/Index';
 import { HOST, MUSIC_STORAGE } from '../common/constant';
 import { MusicInterface } from '../interface/Index';
 import router from '@ohos.router';
+import { updateMusicRecordPlayDurationService } from '../service/Index';
 export const zerofull = (value: number): string | number => {
   return value < 10 ? "0" + value : value + ''
 }
@@ -166,5 +167,19 @@ export const formatTimeAgo = (createTime:string)=> {
     return `${monthsDiff}个月前`
   } else {
     return `${yearsDiff}年前`
+  }
+}
+
+/**
+ * @description: 退出 app / 切到后台时上报当前播放时长（不清空 recordId，服务端只增不减）
+ * @date: 2026-12-24 23:50
+ * @author wuwenqiang
+ */
+export const useReportPlayDurationOnExit = () => {
+  const musicStorage: MusicStorageInterface | undefined = AppStorage.Get<MusicStorageInterface>(MUSIC_STORAGE);
+  const recordId = musicStorage?.recordId ?? 0;
+  const playDuration = musicStorage?.playDuration ?? 0;
+  if (recordId > 0 && playDuration > 0) {
+    updateMusicRecordPlayDurationService(recordId, playDuration);
   }
 }

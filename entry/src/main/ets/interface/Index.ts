@@ -200,6 +200,35 @@ export interface MusicStorageInterface {
   loop: LoopMode// 默认顺序播放
   playList: Array<MusicInterface>,// 还没有播放的音乐
   recordList: Array<MusicInterface>// 已经播放的歌曲
+  recordId?: number, // 当前播放记录id（insertMusicRecord 返回的 data.id，上报播放时长用）
+  playDuration?: number // 当前播放时长（秒，timeUpdate 时更新）
+}
+
+// 播放记录字段（insertMusicRecord 返回）
+export interface MusicRecordInterface {
+  id : number, // 播放记录id（updateMusicRecordPlayDuration 的 recordId）
+  musicId : number, // 音乐id
+  categoryId? : number, // 分类id（分类列表播放时才有）
+  playDuration? : number, // 已上报的播放时长（秒）
+  userId? : string, // 用户id
+  platform? : string, // 平台
+  version? : string, // 版本
+  device? : string, // 设备
+  createTime? : string, // 创建时间
+  updateTime? : string // 更新时间
+}
+
+// 上报播放时长返回
+export interface MusicRecordDurationInterface {
+  recordId : number, // 播放记录id
+  playDuration : number, // 本次上报的播放时长（秒）
+  addedDuration : number // 本次累加的时长（秒）
+}
+
+// 上报播放时长入参
+export interface MusicRecordDurationParamsInterface {
+  recordId : number, // 播放记录id
+  playDuration : number // 本次播放时长（秒）
 }
 
 export const enum SwitchEnum { // 切换模式
