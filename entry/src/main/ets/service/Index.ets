@@ -127,6 +127,15 @@ export const getMusicListByCategoryIdService = (categoryId:number,pageNum:number
 }
 
 /**
+ * @description: 猜你喜欢（播放热度榜，分页）
+ * @date: 2026-12-25 10:20
+ * @author wuwenqiang
+ */
+export const getRecommendMusicService = (pageNum:number, pageSize:number):Promise<types.MyAwesomeData<Array<types.MusicInterface>>> => {
+  return httpRequest.get<Array<types.MusicInterface>>(`${api.getRecommendMusic}?pageNum=${pageNum}&pageSize=${pageSize}`);
+}
+
+/**
  * @description: 获取歌曲详情（播放地址、总时长，按会员身份下发完整地址/试听地址）
  * @date: 2026-11-19 20:30
  * @author wuwenqiang
