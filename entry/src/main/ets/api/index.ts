@@ -44,7 +44,8 @@ export default {
   getMusicDetail: '/service/music/getMusicDetail',// 歌曲详情（播放地址、总时长，按会员身份下发完整地址/试听地址）
   circleWebsocket: '/service/circle/ws',// 音乐圈动态
   getCircleByLastUpdateTime:'/service/circle/getCircleByLastUpdateTime',// 音乐圈动态
-  getChatHistory: "/service/agent/getChatHistory",// ai聊天
+  getChatSessionList: "/service/agent/getChatSessionList",// 会话列表（每个 chatId 一条，分页）
+  getChatHistoryDetail: "/service/agent/getChatHistoryDetail",// 会话详情（某 chatId 的多轮对话，分页）
   chatStream: "/service/agent/chat",// ai聊天（HTTP 流式）
   getModelList:"/service/chat/getModelList",
 

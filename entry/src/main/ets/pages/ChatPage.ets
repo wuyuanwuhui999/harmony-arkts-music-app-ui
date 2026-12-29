@@ -4,17 +4,16 @@ import router from '@ohos.router';
 import {
   ChatModelInterface,
   ChatInterface,
-  GroupedByChatIdInterface,
-  GroupedByTimeAgoInterface,
+  ChatSessionInterface,
   ChatHistoryInterface,
   ChatParamsInterface,
   UserDataInterface,
 } from '../interface';
-import { getModelListService, getChatHistoryService } from '../service/Index';
+import { getModelListService, getChatSessionListService, getChatHistoryDetailService } from '../service/Index';
 import { PositionEnum } from '../common/enum';
 import AvaterComponent from "../components/AvaterComponent";
 import { HOST, PAGE_SIZE, USER_DATA } from '../common/constant';
-import { formatTimeAgo, generateSecureID, formatTime} from "../utils/common";
+import { generateSecureID, formatTime} from "../utils/common";
 import { display, promptAction } from '@kit.ArkUI';
 import http from '@ohos.net.http';
 import util from '@ohos.util';
@@ -36,7 +35,7 @@ export default struct ChatPage {
   @State showMenu: boolean = false;
   @State pageNum: number = 1;
   @State total: number = 0;
-  @State chatHistoryGroup: GroupedByTimeAgoInterface = {};
+  @State chatSessionList: Array<ChatSessionInterface> = [];
   @State token: string = "";
   @State showHistory:boolean = false;
   private scroller: Scroller = new Scroller()
@@ -80,29 +79,70 @@ export default struct ChatPage {
     this.httpRequest = null;
   }
 
-  useChatHistory() {
-    const chatHistoryGroup: GroupedByTimeAgoInterface = JSON.parse(JSON.stringify(this.chatHistoryGroup))
-    getChatHistoryService(this.pageNum, PAGE_SIZE).then((res) => {
-      this.total = res.total
-      const result: GroupedByChatIdInterface = {}
-      res.data.forEach((aItem) => {
-        aItem.timeAgo = formatTimeAgo(aItem.createTime);
-        if (!result[aItem.chatId]) {
-          result[aItem.chatId] = [];
-        }
-        result[aItem.chatId].push(aItem);
-      });
-
-      const keys: string[] = Object.keys(result);
-      keys.forEach((key) => {
-        const timeAgo = result[key][0].timeAgo;
-        if (!chatHistoryGroup[timeAgo]) {
-          chatHistoryGroup[timeAgo] = [];
-        }
-        chatHistoryGroup[timeAgo].push(result[key])
-      });
-      this.chatHistoryGroup = chatHistoryGroup;
+  /**
+   * @description: 获取会话列表（每个会话一条，按最后对话时间倒序，分页；total 为会话数）
+   * @date: 2026-12-29 23:30
+   * @author wuwenqiang
+   */
+  useChatSessionList() {
+    getChatSessionListService(this.pageNum, PAGE_SIZE).then((res) => {
+      this.total = res.total;
+      res.data.forEach((item: ChatSessionInterface) => {
+        this.chatSessionList.push(item);
+      })
     })
+  }
+
+  /**
+   * @description: 点击会话条目，拉取该会话的多轮对话并显示在会话框中
+   * @date: 2026-12-29 23:35
+   * @author wuwenqiang
+   */
+  useChatHistoryDetail(chatId: string) {
+    getChatHistoryDetailService(chatId, 1, 100).then((res) => {
+      this.showHistory = false;
+      this.chatId = chatId;
+      const chatList: Array<ChatInterface> = [];
+      res.data.forEach((item: ChatHistoryInterface) => {
+        chatList.push({ text: item.prompt, position: PositionEnum.RIGHT });
+        const content = item.content ?? '';
+        chatList.push({
+          thinkContent: this.useThinkContent(content),
+          responseContent: this.useResponseContent(content),
+          position: PositionEnum.LEFT
+        });
+      });
+      this.chatList = chatList;
+    })
+  }
+
+  /**
+   * @description: 从历史回复中拆出 <think> 思考内容
+   * @date: 2026-12-29 23:40
+   * @author wuwenqiang
+   */
+  useThinkContent(content: string): string {
+    if (!content || !content.startsWith('<think>')) {
+      return '';
+    }
+    const thinkEnd = content.indexOf('</think>');
+    return thinkEnd >= 0 ? content.slice(7, thinkEnd) : content.slice(7);
+  }
+
+  /**
+   * @description: 从历史回复中拆出正文内容
+   * @date: 2026-12-29 23:40
+   * @author wuwenqiang
+   */
+  useResponseContent(content: string): string {
+    if (!content) {
+      return '';
+    }
+    if (!content.startsWith('<think>')) {
+      return content;
+    }
+    const thinkEnd = content.indexOf('</think>');
+    return thinkEnd >= 0 ? content.slice(thinkEnd + 8) : '';
   }
 
   onSend = async () => {
@@ -255,8 +295,10 @@ export default struct ChatPage {
       Text("历史记录").height(size.popupMenuHeight).onClick(()=>{
         this.showMenu = false;
         this.showHistory = true;
-        this.chatHistoryGroup = {};
-        this.useChatHistory();
+        this.chatSessionList = [];
+        this.pageNum = 1;
+        this.total = 0;
+        this.useChatSessionList();
       })
       Divider().height(1).color(colors.borderColor)
       Text("切换模型").height(size.popupMenuHeight).onClick(this.onTabModel)
@@ -299,38 +341,28 @@ export default struct ChatPage {
         Row() {
           Scroll() {
             Column({ space: size.middleGap }) {
-              ForEach(Object.keys(this.chatHistoryGroup), (key: string) => {
+              ForEach(this.chatSessionList, (item: ChatSessionInterface) => {
                 Column({ space: size.miniGap }) {
-                  Text(key).fontColor(colors.gray)
-                  ForEach(this.chatHistoryGroup[key], (items: ChatHistoryInterface[]) => {
-                    Text(items[0].prompt)
-                      .maxLines(1)// 限制最大行数为1
-                      .textOverflow({ overflow: TextOverflow.Ellipsis })// 溢出时显示省略号
-                      .width('100%') // 必须设置宽度（或固定宽度）触发溢出判断
-                      .onClick(()=>{
-                        this.showMenu = false;
-                        this.chatList.length = 0;
-                        this.chatId = items[0].chatId;
-                        items.forEach((item)=>{
-                          this.chatList.push({
-                            text:item.prompt,
-                            position:PositionEnum.RIGHT
-                          },{
-                            thinkContent:item.thinkContent,
-                            responseContent:item.responseContent,
-                            position:PositionEnum.LEFT
-                          })
-                        })
-                      })
-                  })
+                  Text(item.title)
+                    .maxLines(1)// 限制最大行数为1
+                    .textOverflow({ overflow: TextOverflow.Ellipsis })// 溢出时显示省略号
+                    .width('100%') // 必须设置宽度（或固定宽度）触发溢出判断
+                    .onClick(() => {
+                      this.useChatHistoryDetail(item.chatId); // 点击会话条目，显示该会话的多轮对话
+                    })
+                  Row({ space: size.smallGap }) {
+                    Text(item.lastTime).fontColor(colors.gray)
+                    Text(`${item.turnCount}轮`).fontColor(colors.gray)
+                  }
+                  .width('100%')
                 }.alignItems(HorizontalAlign.Start)
-              })
+              }, (item: ChatSessionInterface) => item.chatId)
             }.alignItems(HorizontalAlign.Start).justifyContent(FlexAlign.Start)
           }
           .onScrollEdge((side: Edge) => {
             if (this.total > this.pageNum * PAGE_SIZE) {
               this.pageNum++;
-              this.useChatHistory();
+              this.useChatSessionList();
             }
           })
           .align(Alignment.TopStart)

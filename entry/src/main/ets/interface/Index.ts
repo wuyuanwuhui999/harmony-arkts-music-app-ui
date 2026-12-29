@@ -361,6 +361,15 @@ export interface GroupedByTimeAgoInterface {
   [timeAgo: string]:  ChatHistoryInterface[][];
 }
 
+// 会话列表字段（getChatSessionList）
+export interface ChatSessionInterface {
+  chatId: string, // 会话 id（点击后用它对 getChatHistoryDetail 拉该会话的多轮对话）
+  title: string, // 会话标题（首条提问，超过 20 个字截断加 …）
+  lastPrompt: string, // 最后一轮提问
+  lastTime: string, // 最后对话时间
+  turnCount: number // 会话轮次数
+}
+
 export interface ChatParamsInterface {
   prompt:string, // 提示词
   chatId:string, // 会话id

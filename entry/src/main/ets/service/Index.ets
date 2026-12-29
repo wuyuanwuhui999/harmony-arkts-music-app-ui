@@ -440,10 +440,19 @@ export const getModelListService = (companyId:string = COMPANY_ID):Promise<types
 }
 
 /**
- * @description: 获取聊天对话历史记录
+ * @description: 获取会话列表（每个 chatId 一条，分页）
  * @date: 2025-05-16 00:19
  * @author wuwenqiang
  */
-export const getChatHistoryService = (pageNum:number,pageSize:number):Promise<types.MyAwesomeData<Array<types.ChatHistoryInterface>>> => {
-  return httpRequest.get<Array<types.ChatHistoryInterface>>(`${api.getChatHistory}?pageNum=${pageNum}&pageSize=${pageSize}`);
+export const getChatSessionListService = (pageNum:number,pageSize:number):Promise<types.MyAwesomeData<Array<types.ChatSessionInterface>>> => {
+  return httpRequest.get<Array<types.ChatSessionInterface>>(`${api.getChatSessionList}?pageNum=${pageNum}&pageSize=${pageSize}`);
+}
+
+/**
+ * @description: 获取某个会话的多轮对话详情（按时间正序，分页）
+ * @date: 2025-05-16 00:30
+ * @author wuwenqiang
+ */
+export const getChatHistoryDetailService = (chatId:string,pageNum:number,pageSize:number):Promise<types.MyAwesomeData<Array<types.ChatHistoryInterface>>> => {
+  return httpRequest.get<Array<types.ChatHistoryInterface>>(`${api.getChatHistoryDetail}?chatId=${chatId}&pageNum=${pageNum}&pageSize=${pageSize}`);
 }
