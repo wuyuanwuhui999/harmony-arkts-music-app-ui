@@ -45,7 +45,7 @@ export default {
   circleWebsocket: '/service/circle/ws',// 音乐圈动态
   getCircleByLastUpdateTime:'/service/circle/getCircleByLastUpdateTime',// 音乐圈动态
   getChatHistory: "/service/agent/getChatHistory",// ai聊天
-  chatWs: "/service/agent/ws/chat",// ai聊天
+  chatStream: "/service/agent/chat",// ai聊天（HTTP 流式）
   getModelList:"/service/chat/getModelList",
 
   // 会员模块（pay-service，网关前缀 /service/pay/**）

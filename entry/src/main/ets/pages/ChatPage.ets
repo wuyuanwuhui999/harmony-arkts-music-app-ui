@@ -16,8 +16,8 @@ import AvaterComponent from "../components/AvaterComponent";
 import { HOST, PAGE_SIZE, USER_DATA } from '../common/constant';
 import { formatTimeAgo, generateSecureID, formatTime} from "../utils/common";
 import { display, promptAction } from '@kit.ArkUI';
-import webSocket from '@ohos.net.webSocket';
-import { BusinessError } from '@kit.BasicServicesKit';
+import http from '@ohos.net.http';
+import util from '@ohos.util';
 import api from '../api';
 import preference from '../utils/PreferenceModel';
 import OptionDialogComponent from '../components/OptionDialogComponent';
@@ -29,6 +29,7 @@ import BottomDialogComponent from "../components/BottomDialogComponent";
 export default struct ChatPage {
   @State modelList: Array<ChatModelInterface> = []
   @State activeModelName: string = "";
+  @State activeModelId: string = "";
   @State prompt: string = "请你自我介绍一下"; // 提示词
   @State chatId: string = "";
   @State loading: boolean = false;
@@ -54,7 +55,8 @@ export default struct ChatPage {
   @StorageLink(USER_DATA) userData: UserDataInterface = {} as UserDataInterface;
   private message: string = "";
   private dialogController: CustomDialogController | null = null
-  private ws: webSocket.WebSocket | null = null;
+  private httpRequest: http.HttpRequest | null = null; // 流式对话请求
+  private decoder: util.TextDecoder = util.TextDecoder.create('utf-8', { ignoreBOM: true }); // 流式分片解码
 
   @Styles
   blockStyle(){
@@ -69,11 +71,13 @@ export default struct ChatPage {
     getModelListService().then((res) => {
       this.modelList = res.data;
       this.activeModelName = res.data[0].modelName;
+      this.activeModelId = res.data[0].id;
     })
   }
 
   aboutToDisappear() {
-    this.ws?.close();
+    this.httpRequest?.destroy();
+    this.httpRequest = null;
   }
 
   useChatHistory() {
@@ -109,20 +113,23 @@ export default struct ChatPage {
         bottom: px2vp(display.getDefaultDisplaySync().height) / 2
       })
     } else {
-      if (!this.ws) {
-        await this.connectWebSocket();
-      }
       if (!this.token) {
         this.token = await preference.getToken() as string;
       }
+      if (!this.activeModelId) {
+        promptAction.showToast({
+          message: "模型加载中，请稍后再试",
+          duration: 2000,
+          bottom: px2vp(display.getDefaultDisplaySync().height) / 2
+        })
+        return;
+      }
       this.chatId = this.chatId || generateSecureID();
       const payload: ChatParamsInterface = {
-        modelName: this.activeModelName,
+        modelId: this.activeModelId, // 模型id（getModelList 返回的 id）
         chatId: this.chatId, // 替换为实际聊天ID
         prompt: this.prompt.trim(),
-        type:this.type,
-        showThink:this.showThink,
-        language: this.language // 如果需要上传文件，请根据实际情况调整
+        showThink: this.showThink
       };
       this.chatList.push({
         text: this.prompt.trim(),
@@ -130,53 +137,115 @@ export default struct ChatPage {
       });
 
       this.prompt = "";
-      this.ws?.send(JSON.stringify(payload), () => {
-        this.loading = true;
-        console.log("发送消息成功")
-      })
+      this.useChatStream(payload);
     }
   }
 
-  connectWebSocket(): Promise<string> {
-    return new Promise((resolve, reject) => {
-      const url = `ws://${HOST.replace(/http[s]?:\/\//, "")}${api.chatWs}`; // 替换为实际API地址
-      this.ws = webSocket.createWebSocket();
-      // 设置事件监听
-      this.ws.on('open', () => {
-        resolve('')
-      });
-      this.ws.on('message', (error: BusinessError, data: string | ArrayBuffer) => {
-        if (data !== "[completed]") {
-          this.message += data;
-          // 使用正则提取内容
-          if (/^<think>/.test(this.message) && /<\/think>/.test(this.message) && !/<\/think>/.test(data.toString())) {
-            this.responseContent += data;
-          } else {
-            this.thinkContent += data;
-          }
-        } else { //对话已完成
-          this.message = "";
-          this.loading = false;
-          this.chatList.push({
-            responseContent: this.responseContent,
-            thinkContent: this.thinkContent,
-            position: PositionEnum.LEFT,
-          });
-          this.thinkContent = this.responseContent = "";
-        }
-        this.scroller.scrollEdge(Edge.Bottom)
-      });
-      this.ws.on('close', () => {
-        this.ws = null
-        console.log('连接关闭')
-      });
-      this.ws.on('error', (err: Error) => {
-        this.ws = null
-        console.error('错误:', JSON.stringify(err))
-      });
-      // 发起连接
-      this.ws.connect(url);
+  /**
+   * @description: 发送对话请求（HTTP 流式，POST /service/agent/chat，返回纯文本流，结尾带 [completed]）
+   * @date: 2026-12-26 10:20
+   * @author wuwenqiang
+   */
+  useChatStream(payload: ChatParamsInterface) {
+    this.message = "";
+    this.thinkContent = "";
+    this.responseContent = "";
+    this.loading = true;
+    // 上一次请求还没结束时先销毁，避免旧回调串到新消息上
+    this.httpRequest?.destroy();
+    const httpRequest = http.createHttp();
+    this.httpRequest = httpRequest;
+    // 流式返回：分片回调，逐片解码（stream:true 处理分片把一个汉字截断的情况）
+    httpRequest.on('dataReceive', (data: ArrayBuffer) => {
+      if (!data || data.byteLength === 0) {
+        return;
+      }
+      this.useStreamMessage(this.decoder.decodeToString(new Uint8Array(data), { stream: true }));
+      this.scroller.scrollEdge(Edge.Bottom);
     });
+    // 流结束：收到 [completed] 后这里还会再触发一次，useFinishChat 内部做了幂等判断
+    httpRequest.on('dataEnd', () => {
+      this.useFinishChat();
+      httpRequest.destroy();
+      if (this.httpRequest === httpRequest) {
+        this.httpRequest = null;
+      }
+    });
+    httpRequest.requestInStream(`${HOST}${api.chatStream}`, {
+      method: http.RequestMethod.POST,
+      header: {
+        'Content-Type': 'application/json',
+        'Authorization': this.token.startsWith('Bearer ') ? this.token : `Bearer ${this.token}`
+      },
+      extraData: JSON.stringify(payload),
+      connectTimeout: 30000,
+      readTimeout: 300000
+    }).then((code: number) => {
+      if (code !== 200) {
+        this.useFinishChat();
+        promptAction.showToast({ message: `对话请求失败，状态码：${code}`, duration: 2000 });
+      }
+    }).catch((err: Error) => {
+      this.useFinishChat();
+      promptAction.showToast({ message: `对话请求错误：${JSON.stringify(err)}`, duration: 2000 });
+    });
+  }
+
+  /**
+   * @description: 处理流式返回的分片：累积后整段解析，避免 [completed]、<think> 标记被分片截断
+   * @date: 2026-12-26 10:25
+   * @author wuwenqiang
+   */
+  useStreamMessage(chunk: string) {
+    if (!chunk) {
+      return;
+    }
+    this.message += chunk;
+    let content = this.message;
+    let completed = false;
+    const completedIndex = content.indexOf('[completed]');
+    if (completedIndex >= 0) {
+      completed = true;
+      content = content.slice(0, completedIndex);
+    }
+    // 思考过程在 <think>...</think> 内，其余是回答正文
+    if (content.startsWith('<think>')) {
+      const thinkEnd = content.indexOf('</think>');
+      if (thinkEnd >= 0) {
+        this.thinkContent = content.slice(7, thinkEnd);
+        this.responseContent = content.slice(thinkEnd + 8);
+      } else {
+        this.thinkContent = content.slice(7);
+        this.responseContent = "";
+      }
+    } else {
+      this.thinkContent = "";
+      this.responseContent = content;
+    }
+    if (completed) { // 收到结束标记，本次对话完成
+      this.useFinishChat();
+    }
+  }
+
+  /**
+   * @description: 结束本次对话并把内容加入消息列表（幂等，重复调用不会重复追加）
+   * @date: 2026-12-26 10:30
+   * @author wuwenqiang
+   */
+  useFinishChat() {
+    if (!this.loading) {
+      return;
+    }
+    this.loading = false;
+    if (this.responseContent || this.thinkContent) {
+      this.chatList.push({
+        responseContent: this.responseContent,
+        thinkContent: this.thinkContent,
+        position: PositionEnum.LEFT,
+      });
+    }
+    this.message = "";
+    this.thinkContent = this.responseContent = "";
   }
 
   // popup构造器定义弹框内容
@@ -214,6 +283,10 @@ export default struct ChatPage {
    */
   onConfirm(value: string) {
     this.activeModelName = value;
+    const model = this.modelList.find((item: ChatModelInterface) => item.modelName === value);
+    if (model) {
+      this.activeModelId = model.id; // 切换模型时同步模型id
+    }
   }
 
   onCancel(){

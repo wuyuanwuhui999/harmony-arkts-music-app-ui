@@ -325,7 +325,7 @@ export interface MusicItemParamsInterface{
 }
 
 export interface ChatModelInterface{
-  id:number,
+  id:string,
   modelName:string,
   updateTime:string,
   createTime:string
@@ -362,12 +362,11 @@ export interface GroupedByTimeAgoInterface {
 }
 
 export interface ChatParamsInterface {
-  modelName:string,
-  chatId:string, // 替换为实际聊天ID
-  prompt: string,// 提示词
-  type:string,//查询的类型
-  showThink:boolean,// 是否显示思考内容
-  language:string//语言
+  prompt:string, // 提示词
+  chatId:string, // 会话id
+  modelId:string, // 模型id（getModelList 返回的 id）
+  showThink?:boolean, // 是否显示思考过程
+  tenant_id?:string // 租户id（可选）
 }
 
 // 会员信息字段（getUserVipInfo）
