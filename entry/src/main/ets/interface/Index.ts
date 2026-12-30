@@ -337,6 +337,7 @@ export interface ChatInterface {
   position:PositionEnum,
   thinkContent?:string,
   responseContent?:string,
+  musicList?:Array<MusicInterface> // <music> 标签解析出来的音乐列表（音乐卡片用）
 }
 
 // 聊天气泡
@@ -367,7 +368,8 @@ export interface ChatSessionInterface {
   title: string, // 会话标题（首条提问，超过 20 个字截断加 …）
   lastPrompt: string, // 最后一轮提问
   lastTime: string, // 最后对话时间
-  turnCount: number // 会话轮次数
+  turnCount?: number, // 会话轮次数（页面不再展示）
+  timeAgo?: string // 最后对话时间的相对时间（刚刚/xx分钟前/...）
 }
 
 export interface ChatParamsInterface {

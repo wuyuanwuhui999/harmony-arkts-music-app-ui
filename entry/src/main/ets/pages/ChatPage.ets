@@ -7,13 +7,17 @@ import {
   ChatSessionInterface,
   ChatHistoryInterface,
   ChatParamsInterface,
+  MusicInterface,
+  MusicStorageInterface,
   UserDataInterface,
 } from '../interface';
 import { getModelListService, getChatSessionListService, getChatHistoryDetailService } from '../service/Index';
 import { PositionEnum } from '../common/enum';
 import AvaterComponent from "../components/AvaterComponent";
-import { HOST, PAGE_SIZE, USER_DATA } from '../common/constant';
-import { generateSecureID, formatTime} from "../utils/common";
+import MusicAvaterComponent from '../components/MusicAvaterComponent';
+import MarkdownRenderer from '../components/MarkdownRenderer';
+import { HOST, MUSIC_STORAGE, PAGE_SIZE, USER_DATA } from '../common/constant';
+import { formatTimeAgo, generateSecureID, formatTime, useAppStorage, usePlayerRouter} from "../utils/common";
 import { display, promptAction } from '@kit.ArkUI';
 import http from '@ohos.net.http';
 import util from '@ohos.util';
@@ -47,11 +51,13 @@ export default struct ChatPage {
   ];
   @State thinkContent: string = "";
   @State responseContent: string = "";
+  @State streamMusicList: Array<MusicInterface> = []; // 流式返回里 <music> 标签解析出的音乐列表
   @State showMyDoc:boolean = false;
   @State showThink:boolean = false;
   @State type:string = "";
   @State language:string = "zh";
   @StorageLink(USER_DATA) userData: UserDataInterface = {} as UserDataInterface;
+  @StorageLink(MUSIC_STORAGE) musicStorage: MusicStorageInterface = useAppStorage()
   private message: string = "";
   private dialogController: CustomDialogController | null = null
   private httpRequest: http.HttpRequest | null = null; // 流式对话请求
@@ -88,6 +94,7 @@ export default struct ChatPage {
     getChatSessionListService(this.pageNum, PAGE_SIZE).then((res) => {
       this.total = res.total;
       res.data.forEach((item: ChatSessionInterface) => {
+        item.timeAgo = formatTimeAgo(item.lastTime); // 最后对话时间换成相对时间
         this.chatSessionList.push(item);
       })
     })
@@ -106,9 +113,12 @@ export default struct ChatPage {
       res.data.forEach((item: ChatHistoryInterface) => {
         chatList.push({ text: item.prompt, position: PositionEnum.RIGHT });
         const content = item.content ?? '';
+        const rawResponse = this.useResponseContent(content);
+        const musicList = this.useSplitMusic(rawResponse); // <music> 标签里的音乐列表
         chatList.push({
           thinkContent: this.useThinkContent(content),
-          responseContent: this.useResponseContent(content),
+          responseContent: this.useTextContent(rawResponse), // 正文去掉 <music> 标签
+          musicList: musicList.length > 0 ? musicList : undefined,
           position: PositionEnum.LEFT
         });
       });
@@ -143,6 +153,64 @@ export default struct ChatPage {
     }
     const thinkEnd = content.indexOf('</think>');
     return thinkEnd >= 0 ? content.slice(thinkEnd + 8) : '';
+  }
+
+  /**
+   * @description: 解析回复里 <music></music> 标签中的 json，转成音乐对象列表（没有或格式错误返回空数组）
+   * @date: 2026-12-30 10:20
+   * @author wuwenqiang
+   */
+  useSplitMusic(content: string): Array<MusicInterface> {
+    if (!content) {
+      return [];
+    }
+    const musicStart = content.indexOf('<music>');
+    const musicEnd = content.indexOf('</music>');
+    if (musicStart < 0 || musicEnd < 0 || musicEnd < musicStart) {
+      return [];
+    }
+    const musicJson = content.slice(musicStart + 7, musicEnd).trim();
+    if (!musicJson) {
+      return [];
+    }
+    try {
+      const musicList: Array<MusicInterface> = JSON.parse(musicJson) as Array<MusicInterface>;
+      return Array.isArray(musicList) ? musicList : [];
+    } catch (e) {
+      console.error(`解析 music 标签失败: ${JSON.stringify(e)}`);
+      return [];
+    }
+  }
+
+  /**
+   * @description: 回复正文去掉 <music></music> 标签（标签内容由音乐卡片展示，不在正文里显示）
+   * @date: 2026-12-30 10:25
+   * @author wuwenqiang
+   */
+  useTextContent(content: string): string {
+    if (!content) {
+      return '';
+    }
+    const musicStart = content.indexOf('<music>');
+    if (musicStart < 0) {
+      return content;
+    }
+    return content.slice(0, musicStart).trim();
+  }
+
+  /**
+   * @description: 播放音乐卡片里的歌曲：把这些歌曲加入播放列表，跳转播放页播放当前歌曲
+   * @date: 2026-12-30 10:30
+   * @author wuwenqiang
+   */
+  usePlayChatMusic(musicList: Array<MusicInterface>, index: number) {
+    if (!musicList || musicList.length === 0) {
+      return;
+    }
+    const musicModel = musicList[index];
+    // 同一个音乐卡片用同一个播放列表名称，不同卡片区分开，避免切卡片时列表不更新
+    const classifyName = `智能助手-${musicList[0]?.id ?? ''}`;
+    usePlayerRouter(this.musicStorage, musicList, musicModel, classifyName, index);
   }
 
   onSend = async () => {
@@ -190,6 +258,7 @@ export default struct ChatPage {
     this.message = "";
     this.thinkContent = "";
     this.responseContent = "";
+    this.streamMusicList = [];
     this.loading = true;
     // 上一次请求还没结束时先销毁，避免旧回调串到新消息上
     this.httpRequest?.destroy();
@@ -249,19 +318,23 @@ export default struct ChatPage {
       content = content.slice(0, completedIndex);
     }
     // 思考过程在 <think>...</think> 内，其余是回答正文
+    let rawResponse = "";
     if (content.startsWith('<think>')) {
       const thinkEnd = content.indexOf('</think>');
       if (thinkEnd >= 0) {
         this.thinkContent = content.slice(7, thinkEnd);
-        this.responseContent = content.slice(thinkEnd + 8);
+        rawResponse = content.slice(thinkEnd + 8);
       } else {
         this.thinkContent = content.slice(7);
-        this.responseContent = "";
+        rawResponse = "";
       }
     } else {
       this.thinkContent = "";
-      this.responseContent = content;
+      rawResponse = content;
     }
+    // <music> 标签里是音乐列表 json：解析成音乐列表，正文不显示标签内容
+    this.streamMusicList = this.useSplitMusic(rawResponse);
+    this.responseContent = this.useTextContent(rawResponse);
     if (completed) { // 收到结束标记，本次对话完成
       this.useFinishChat();
     }
@@ -277,15 +350,57 @@ export default struct ChatPage {
       return;
     }
     this.loading = false;
-    if (this.responseContent || this.thinkContent) {
+    if (this.responseContent || this.thinkContent || this.streamMusicList.length > 0) {
       this.chatList.push({
         responseContent: this.responseContent,
         thinkContent: this.thinkContent,
+        musicList: this.streamMusicList.length > 0 ? this.streamMusicList : undefined, // 音乐卡片数据
         position: PositionEnum.LEFT,
       });
     }
     this.message = "";
     this.thinkContent = this.responseContent = "";
+    this.streamMusicList = [];
+  }
+
+  /**
+   * @description: 音乐卡片（音乐图片、歌手-歌曲名称、播放按钮），点击播放按钮加入播放列表并跳转播放页
+   * @date: 2026-12-30 10:35
+   * @author wuwenqiang
+   */
+  @Builder
+  musicCardBuilder(musicList: Array<MusicInterface>) {
+    Column({ space: size.smallGap }) {
+      ForEach(musicList, (music: MusicInterface, index: number) => {
+        Row({ space: size.smallGap }) {
+          MusicAvaterComponent({
+            avater: music.cover?.toString(),
+            title: music.songName ? music.songName[0] : '',
+            dimension: Number(size.smallAvater),
+            type: 'music'
+          })
+          Text(`${music.authorName}-${music.songName}`)
+            .fontSize(size.middleFont)
+            .layoutWeight(1)
+            .maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+          Image($r('app.media.icon_music_play'))
+            .width(size.smallIcon)
+            .height(size.smallIcon)
+            .opacity(size.opacity)
+            .onClick(() => {
+              this.usePlayChatMusic(musicList, index);
+            })
+        }
+        .width('100%')
+        .alignItems(VerticalAlign.Center)
+      }, (music: MusicInterface) => music.id.toString())
+    }
+    .width('100%')
+    .padding(size.smallGap)
+    .margin({ top: size.smallGap })
+    .borderRadius(size.smallBorderRaduis)
+    .backgroundColor(colors.pageBackground)
   }
 
   // popup构造器定义弹框内容
@@ -350,11 +465,7 @@ export default struct ChatPage {
                     .onClick(() => {
                       this.useChatHistoryDetail(item.chatId); // 点击会话条目，显示该会话的多轮对话
                     })
-                  Row({ space: size.smallGap }) {
-                    Text(item.lastTime).fontColor(colors.gray)
-                    Text(`${item.turnCount}轮`).fontColor(colors.gray)
-                  }
-                  .width('100%')
+                  Text(item.timeAgo ?? formatTimeAgo(item.lastTime)).fontColor(colors.gray)
                 }.alignItems(HorizontalAlign.Start)
               }, (item: ChatSessionInterface) => item.chatId)
             }.alignItems(HorizontalAlign.Start).justifyContent(FlexAlign.Start)
@@ -386,12 +497,26 @@ export default struct ChatPage {
       }
       Column() {
         Row() {
-          AvaterComponent({dimensions:size.middleAvater,avater:this.userData.avater}).onClick(()=>{
-            router.pushUrl({
-              url: 'pages/UserPage'
-            });
-          })
-          Text("当前接入模型：" + this.activeModelName).layoutWeight(1).textAlign(TextAlign.Center)
+          Image($r('app.media.icon_back'))
+            .width(size.smallIcon)
+            .height(size.smallIcon)
+            .opacity(size.opacity)
+            .onClick(() => {
+              router.back();
+            })
+          Row({ space: size.smallGap }) {
+            Text(this.activeModelName)
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+            // 返回图标逆时针旋转 90 度得到向下的箭头
+            Image($r('app.media.icon_back'))
+              .width(size.smallIcon)
+              .height(size.smallIcon)
+              .rotate({ angle: -90 })
+          }
+          .layoutWeight(1)
+          .justifyContent(FlexAlign.Center)
+          .alignItems(VerticalAlign.Center)
           Image($r('app.media.icon_menu'))
             .width(size.smallIcon)
             .height(size.smallIcon)
@@ -433,8 +558,10 @@ export default struct ChatPage {
                                 .fontColor(colors.gray)
                             }
                             if (item.responseContent) {
-                              Text(item.responseContent)
-                              // MarkdownRenderer({markdownText:item.responseContent})
+                              MarkdownRenderer({ markdownText: item.responseContent }) // md 格式渲染
+                            }
+                            if (item.musicList && item.musicList.length > 0) {
+                              this.musicCardBuilder(item.musicList) // 音乐卡片
                             }
                           }.alignItems(HorizontalAlign.Start)
                         }
@@ -490,8 +617,10 @@ export default struct ChatPage {
                           .fontColor(colors.gray)
                       }
                       if (this.responseContent) {
-                        // MarkdownRenderer({markdownText:this.responseContent})
-                        Text(this.responseContent)
+                        MarkdownRenderer({ markdownText: this.responseContent })
+                      }
+                      if (this.streamMusicList.length > 0) {
+                        this.musicCardBuilder(this.streamMusicList)
                       }
                     }
                   }

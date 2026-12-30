@@ -154,17 +154,17 @@ export const formatTimeAgo = (createTime:string)=> {
     yearsDiff--
   }
 
-  // 判断并返回结果
+  // 判断并返回结果（1 分钟内刚刚、1 小时内 xx分钟前、1 天内 xx小时前、30 天内 xx天前、1 年内 xx月前、超过 1 年 xx年前）
   if (seconds < 60) {
     return '刚刚'
   } else if (minutes < 60) {
     return `${minutes}分钟前`
   } else if (hours < 24) {
     return `${hours}小时前`
-  } else if (days <= 31) {
+  } else if (days <= 30) {
     return `${days}天前`
   } else if (monthsDiff < 12) {
-    return `${monthsDiff}个月前`
+    return `${monthsDiff}月前`
   } else {
     return `${yearsDiff}年前`
   }
