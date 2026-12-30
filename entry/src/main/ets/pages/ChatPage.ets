@@ -430,7 +430,8 @@ export default struct ChatPage {
         options: this.modelList.map((item)=>item.modelName),
       }),
       alignment: DialogAlignment.Bottom,
-    })
+    });
+    this.dialogController.open(); // 打开模型选择对话框
   }
 
   /**
@@ -444,6 +445,7 @@ export default struct ChatPage {
     if (model) {
       this.activeModelId = model.id; // 切换模型时同步模型id
     }
+    this.dialogController?.close(); // 选完关闭对话框
   }
 
   onCancel(){
@@ -504,15 +506,18 @@ export default struct ChatPage {
             .onClick(() => {
               router.back();
             })
-          Row({ space: size.smallGap }) {
-            Text(this.activeModelName)
-              .maxLines(1)
-              .textOverflow({ overflow: TextOverflow.Ellipsis })
-            // 返回图标逆时针旋转 90 度得到向下的箭头
-            Image($r('app.media.icon_back'))
-              .width(size.smallIcon)
-              .height(size.smallIcon)
-              .rotate({ angle: -90 })
+          Row() {
+            Row({ space: size.smallGap }) {
+              Text('当前接入模型：')
+                .maxLines(1)
+              Text(this.activeModelName)
+                .maxLines(1)
+                .textOverflow({ overflow: TextOverflow.Ellipsis })
+            }
+            .alignItems(VerticalAlign.Center)
+            .onClick(() => {
+              this.onTabModel(); // 点击模型名称弹出模型选择对话框
+            })
           }
           .layoutWeight(1)
           .justifyContent(FlexAlign.Center)
