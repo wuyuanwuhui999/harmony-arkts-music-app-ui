@@ -2,7 +2,7 @@ import * as colors from '../theme/color';
 import * as size from '../theme/size';
 
 /**
- * @description: 退出登录弹窗
+ * @description: 通用确认弹窗（标题 + 可选正文 + 取消/确定按钮）
  * @date: 2024-01-14 21:47
  * @author wuwenqiang
  */
@@ -14,13 +14,23 @@ export default struct DialogComponent {
   confirm: () => void = () => {
   };
   title: string = ""
+  content: string = "" // 正文内容（多行文本，可选）
+  cancelText: string = '取消'
+  confirmText: string = '确定'
 
   build() {
     Column() {
       Text(this.title)
         .padding(size.middleGap * 2)
+      if (this.content) {
+        Text(this.content)
+          .fontSize(size.middleFont)
+          .fontColor(colors.gray)
+          .textAlign(TextAlign.Center)
+          .padding({ left: size.middleGap, right: size.middleGap, bottom: size.middleGap })
+      }
       Row() {
-        Text('取消')
+        Text(this.cancelText)
           .onClick(() => {
             this.controller.close()
             this.cancel()
@@ -29,11 +39,8 @@ export default struct DialogComponent {
           .textAlign(TextAlign.Center)
           .backgroundColor(colors.white)
           .fontColor(Color.Black)
-          .onClick(() => {
-            this.cancel()
-          })
         Divider().height('100%').width(1).backgroundColor(colors.pageBackground)
-        Text('确定')
+        Text(this.confirmText)
           .onClick(() => {
             this.confirm()
           })
@@ -41,9 +48,6 @@ export default struct DialogComponent {
           .textAlign(TextAlign.Center)
           .backgroundColor(colors.white)
           .fontColor(Color.Red)
-          .onClick(() => {
-            this.confirm()
-          })
       }.border({
         width: {
           top: 1,

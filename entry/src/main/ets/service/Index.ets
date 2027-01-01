@@ -181,6 +181,33 @@ export const payVipOrderService = (orderNo:string):Promise<types.MyAwesomeData<t
 }
 
 /**
+ * @description: 查询当前用户某首歌的待支付单曲订单
+ * @date: 2026-12-31 23:10
+ * @author wuwenqiang
+ */
+export const getPendingMusicOrderService = (musicId:number):Promise<types.MyAwesomeData<types.MusicOrderInterface>> => {
+  return httpRequest.get<types.MusicOrderInterface>(`${api.getPendingMusicOrder}?musicId=${musicId}`);
+}
+
+/**
+ * @description: 创建单曲订单（待支付，返回 orderNo）
+ * @date: 2026-12-31 23:12
+ * @author wuwenqiang
+ */
+export const createMusicOrderService = (musicId:number):Promise<types.MyAwesomeData<types.MusicOrderInterface>> => {
+  return httpRequest.post<types.MusicOrderInterface>(`${api.createMusicOrder}?musicId=${musicId}`);
+}
+
+/**
+ * @description: 支付单曲订单（mock 支付），成功后写入已购权益（永久有效）
+ * @date: 2026-12-31 23:15
+ * @author wuwenqiang
+ */
+export const payMusicOrderService = (orderNo:string):Promise<types.MyAwesomeData<types.MusicOrderInterface>> => {
+  return httpRequest.post<types.MusicOrderInterface>(`${api.payMusicOrder}?orderNo=${orderNo}`);
+}
+
+/**
  * @description: 获取推荐的歌手
  * @date: 2024-03-03 18:23
  * @author wuwenqiang

@@ -54,4 +54,7 @@ export default {
   getVipPackageList: '/service/pay/getVipPackageList',// 会员套餐列表（上架套餐，按 sort 升序）
   createVipOrder: '/service/pay/createVipOrder',// 创建会员订单（待支付，返回 orderNo）
   payVipOrder: '/service/pay/payVipOrder',// 支付会员订单（mock 支付）并开通/续费会员
+  getPendingMusicOrder: '/service/pay/getPendingMusicOrder',// 查询当前用户某首歌的待支付单曲订单
+  createMusicOrder: '/service/pay/createMusicOrder',// 创建单曲订单（待支付，返回 orderNo）
+  payMusicOrder: '/service/pay/payMusicOrder',// 支付单曲订单（mock 支付）并写入已购权益（永久有效）
 };

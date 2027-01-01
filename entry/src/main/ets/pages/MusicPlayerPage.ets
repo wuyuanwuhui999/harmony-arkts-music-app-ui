@@ -1,6 +1,6 @@
 import * as colors from '../theme/color';
 import * as size from '../theme/size';
-import { MusicStorageInterface,LoopMode,SwitchEnum, MusicInterface} from '../interface/Index';
+import { MusicStorageInterface,LoopMode,SwitchEnum, MusicInterface, MusicOrderInterface} from '../interface/Index';
 import display from '@ohos.display';
 import { HOST,MUSIC_STORAGE } from '../common/constant';
 import { LIKE_INNER_EVENT } from '../common/config';
@@ -8,10 +8,11 @@ import { SocialEnum } from '../common/enum';
 import Lyric,{LineInterface} from '../utils/Lyric';
 import media from '@ohos.multimedia.media';
 import { formatSecond,useUpdateStorage, useAppStorage} from '../utils/common';
-import { deleteMusicLikeService, getMusicDetailService, insertMusicLikeService, insertMusicRecordService, isMusicFavoriteService, updateMusicRecordPlayDurationService } from '../service/Index';
+import { deleteMusicLikeService, getMusicDetailService, insertMusicLikeService, insertMusicRecordService, isMusicFavoriteService, updateMusicRecordPlayDurationService, getPendingMusicOrderService, createMusicOrderService, payMusicOrderService } from '../service/Index';
 import promptAction from '@ohos.promptAction';
 import emitter from '@ohos.events.emitter'
 import BottomDialogComponent from '../components/BottomDialogComponent';
+import DialogComponent from '../components/DialogComponent';
 import CommentComponent from '../components/CommentComponent';
 import FavoriteComponent from '../components/FavoriteComponent';
 import router from '@ohos.router';
@@ -29,6 +30,10 @@ struct MusicPlayerPage {
   @State isPreview:boolean = false; // 当前歌曲是否为试听版本（试听只有总时长的一半，播完直接下一首）
   @State @Watch("onMusicChange") musicModel:MusicInterface = {} as MusicInterface;
   @State isFavorite:boolean = false;
+  @State needVip:number = 0; // 是否需要会员：1=会员专享 0=免费
+  @State isVip:boolean = false; // 当前用户是否为有效会员（getMusicDetail 返回）
+  @State isPurchased:boolean = false; // 是否已购买该单曲（getMusicDetail 返回，永久有效）
+  @State price:number = 0; // 单曲价格（元，getMusicDetail 返回）
   @StorageLink(MUSIC_STORAGE) musicStorage:  MusicStorageInterface = useAppStorage()
   private loopMode:Record<string,Resource> = {
     [LoopMode.ORDER]:$r('app.media.icon_music_order'),
@@ -39,6 +44,12 @@ struct MusicPlayerPage {
   private loading:boolean = false;
   private commentDialogController: CustomDialogController | null = null;
   private favoriteDialogController: CustomDialogController | null = null;
+  private buyDialogController: CustomDialogController | null = null; // 单曲购买/支付弹窗
+  private buyDialogTitle:string = ''; // 弹窗标题
+  private buyDialogContent:string = ''; // 弹窗正文（歌曲名、价格、订单号）
+  private buyDialogConfirmText:string = '确定'; // 确定 / 立即付款
+  private orderNo:string = ''; // 待支付/新下单的单曲订单号
+  private buyLoading:boolean = false; // 下单/支付中，防重复点击
   private scroller: Scroller = new Scroller()
   private circleSize:number = px2vp(display.getDefaultDisplaySync().width * 0.8)
   private currentDetail:MusicInterface | null = null; // 当前歌曲详情，重复播放同一首歌时复用，不重复请求
@@ -81,17 +92,178 @@ struct MusicPlayerPage {
   async useMusicDetail():Promise<MusicInterface | null> {
     const musicId = this.musicStorage.musicItem?.id ?? -1;
     if (musicId <= 0) return null;
-    if (this.currentDetail?.id === musicId) return this.currentDetail; // 重复播放
+    if (this.currentDetail?.id === musicId) {
+      this.useSetVipState(this.currentDetail); // 复用详情时也刷新会员/已购状态
+      return this.currentDetail; // 重复播放
+    }
     try {
       const res = await getMusicDetailService(musicId);
       if (res?.data && this.usePlayUrl(res.data)) {
         this.currentDetail = res.data;
+        this.useSetVipState(res.data);
         return res.data;
       }
     } catch (e) {
       console.error(`获取歌曲详情失败: ${JSON.stringify(e)}`);
     }
     return null;
+  }
+
+  /**
+   * @description: 记录当前歌曲的会员/已购状态与单曲价格（vip 图标显示与购买流程用）
+   * @date: 2026-12-31 23:20
+   * @author wuwenqiang
+   */
+  useSetVipState(detail:MusicInterface) {
+    this.needVip = detail.needVip ?? 0;
+    this.isVip = detail.isVip === true;
+    this.isPurchased = detail.isPurchased === true;
+    this.price = detail.price ?? 0;
+  }
+
+  /**
+   * @description: vip 图标是否为已激活状态（有效会员 或 已购该单曲，都能播完整版）
+   * @date: 2026-12-31 23:22
+   * @author wuwenqiang
+   */
+  useVipActive():boolean {
+    return this.isVip || this.isPurchased;
+  }
+
+  /**
+   * @description: 点击 vip 图标：查有没有待支付订单，有待支付订单直接显示订单信息，没有则显示购买弹窗
+   * @date: 2026-12-31 23:25
+   * @author wuwenqiang
+   */
+  useBuyMusic() {
+    const musicId = this.musicStorage.musicItem?.id ?? -1;
+    if (musicId <= 0) return;
+    getPendingMusicOrderService(musicId).then((res) => {
+      const order = res.data;
+      if (order?.hasPendingOrder) {
+        // 有待支付订单：显示订单信息 + 立即付款
+        this.orderNo = order.orderNo ?? '';
+        this.buyDialogTitle = '待支付订单';
+        this.buyDialogContent = this.useBuyContent(order);
+        this.buyDialogConfirmText = '立即付款';
+      } else {
+        // 没有待支付订单：显示购买信息 + 确定（下单）
+        this.orderNo = '';
+        this.buyDialogTitle = '购买该歌曲';
+        this.buyDialogContent = this.useBuyContent(null);
+        this.buyDialogConfirmText = '确定';
+      }
+      this.useOpenBuyDialog();
+    });
+  }
+
+  /**
+   * @description: 购买弹窗正文：歌曲名称 + 价格（有待支付订单时再显示订单号）
+   * @date: 2026-12-31 23:28
+   * @author wuwenqiang
+   */
+  useBuyContent(order:MusicOrderInterface | null):string {
+    const songName = order?.songName ?? this.musicStorage.musicItem?.songName ?? '';
+    const price = order?.price ?? this.price;
+    let content = `歌曲：${songName}\n价格：¥${price}`;
+    if (order?.orderNo) {
+      content += `\n订单号：${order.orderNo}`;
+    }
+    return content;
+  }
+
+  /**
+   * @description: 打开单曲购买/支付弹窗
+   * @date: 2026-12-31 23:30
+   * @author wuwenqiang
+   */
+  useOpenBuyDialog() {
+    this.buyDialogController?.close();
+    this.buyDialogController = new CustomDialogController({
+      customStyle: false,
+      builder: DialogComponent({
+        title: this.buyDialogTitle,
+        content: this.buyDialogContent,
+        confirmText: this.buyDialogConfirmText,
+        cancel: () => {
+          this.buyDialogController?.close();
+        },
+        confirm: () => {
+          this.useBuyDialogConfirm();
+        }
+      }),
+      alignment: DialogAlignment.Center,
+      autoCancel: true
+    });
+    this.buyDialogController.open();
+  }
+
+  /**
+   * @description: 弹窗确定按钮：没有订单号先下单（确定→立即付款），有订单号就支付
+   * @date: 2026-12-31 23:32
+   * @author wuwenqiang
+   */
+  useBuyDialogConfirm() {
+    if (this.buyLoading) return;
+    if (this.orderNo) {
+      this.usePayMusicOrder();
+    } else {
+      this.useCreateMusicOrder();
+    }
+  }
+
+  /**
+   * @description: 下单（createMusicOrder），成功后弹窗按钮变「立即付款」并显示订单信息
+   * @date: 2026-12-31 23:35
+   * @author wuwenqiang
+   */
+  useCreateMusicOrder() {
+    const musicId = this.musicStorage.musicItem?.id ?? -1;
+    if (musicId <= 0) return;
+    this.buyLoading = true;
+    createMusicOrderService(musicId).then((res) => {
+      const order = res.data;
+      this.orderNo = order?.orderNo ?? '';
+      this.buyDialogTitle = '待支付订单';
+      this.buyDialogContent = this.useBuyContent(order);
+      this.buyDialogConfirmText = '立即付款';
+      this.useOpenBuyDialog(); // 重新打开弹窗：确定按钮变立即付款
+    }).finally(() => {
+      this.buyLoading = false;
+    });
+  }
+
+  /**
+   * @description: 支付单曲订单（mock 支付），成功后 vip 图标变 active 并播放完整歌曲
+   * @date: 2026-12-31 23:38
+   * @author wuwenqiang
+   */
+  usePayMusicOrder() {
+    if (this.buyLoading) return;
+    this.buyLoading = true;
+    payMusicOrderService(this.orderNo).then((res) => {
+      promptAction.showToast({
+        message: res.msg || '支付成功',
+        duration: 2000,
+        bottom: px2vp(display.getDefaultDisplaySync().height) / 2
+      });
+      this.buyDialogController?.close();
+      this.buyDialogController = null;
+      this.orderNo = '';
+      this.useRefreshPlaySource(); // 重新取详情（已购，拿到完整播放地址）并播放完整歌曲
+    }).finally(() => {
+      this.buyLoading = false;
+    });
+  }
+
+  /**
+   * @description: 购买成功后清掉详情缓存并重置播放器，idle 回调会重新取详情（isPurchased=true）设置完整播放地址并播放
+   * @date: 2026-12-31 23:40
+   * @author wuwenqiang
+   */
+  useRefreshPlaySource() {
+    this.currentDetail = null;
+    this.musicStorage.audio?.reset();
   }
 
   /**
@@ -603,6 +775,17 @@ struct MusicPlayerPage {
             .width(size.middleIcon)
             .aspectRatio(1)
             .onClick(this.useFavorite)
+          // 会员单曲：会员或已购显示 active（不可点），否则显示 icon_vip（点击购买）
+          if (this.needVip === 1) {
+            Image(this.useVipActive() ? $r('app.media.icon_vip_active') : $r('app.media.icon_vip'))
+              .width(size.middleIcon)
+              .aspectRatio(1)
+              .onClick(() => {
+                if (!this.useVipActive()) {
+                  this.useBuyMusic();
+                }
+              })
+          }
         }.width('80%').justifyContent(FlexAlign.SpaceBetween)
         Row({space:size.smallGap}){
           Text(this.currentTime ? formatSecond(this.currentTime/1000) : '00:00').fontColor(colors.white)

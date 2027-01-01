@@ -64,6 +64,9 @@ export interface MusicInterface  {
   duration? : number, // 歌曲总时长（秒），getMusicDetail 等接口返回
   needVip? : number, // 是否需要会员：1=会员专享 0=免费
   isPreview? : boolean, // 当前下发的是否为试听地址
+  isVip? : boolean, // 当前用户是否为有效会员（仅 getMusicDetail 返回）
+  isPurchased? : boolean, // 是否已购买该单曲（仅 getMusicDetail 返回，永久有效）
+  price? : number, // 单曲价格（元，仅 getMusicDetail 返回，0=不单卖）
   sourceName : string, // 歌曲来源
   sourceUrl : string, // 来源地址
   createTime : string, // 创建时间
@@ -420,4 +423,20 @@ export interface VipOrderInterface {
   durationDays : number, // 有效天数
   vipStartTime? : string, // 本单生效起点
   vipExpireTime? : string // 本单生效后的到期时间
+}
+
+// 单曲订单字段（getPendingMusicOrder / createMusicOrder / payMusicOrder）
+export interface MusicOrderInterface {
+  hasPendingOrder? : boolean, // 是否有待支付订单（getPendingMusicOrder 返回）
+  orderNo? : string, // 订单号
+  payStatus? : number, // 0=待支付 1=已支付 2=已取消
+  payType? : string, // 支付方式（mock）
+  payTime? : string, // 支付时间
+  price? : number, // 订单金额（元）
+  musicId : number, // 歌曲id
+  songName? : string, // 歌曲名（订单快照）
+  authorName? : string, // 歌手名（订单快照）
+  cover? : string, // 封面（订单快照）
+  createTime? : string, // 下单时间
+  isPurchased? : boolean // 是否已拥有该单曲
 }
